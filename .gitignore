@@ -1,0 +1,6 @@
+/maxess
+/maxess_asan
+/dump.cs
+/test_dump.cs
+/maxess-smoke-dump.cs
+*.o
