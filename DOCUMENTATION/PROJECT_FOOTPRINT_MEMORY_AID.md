@@ -704,3 +704,73 @@ Resolve only the ordinary MatchGame path's runtime implementation boundary:
 If static evidence cannot identify the active wrapper/implementation, the smallest controlled observation is a same-team versus different-team comparison recording: active MatchGame class, wrapper presence, each PlayerID-derived key, MatchTeam lookup result, and `GetRelationWithTrackedPlayer` output. No unrelated PRI-ID sweep or general offset audit is warranted.
 
 **Evidence status:** metadata plus targeted native disassembly. This establishes client-side data flow and object ownership, not live runtime population or a formal server-authoritative guarantee.
+
+
+## 19. Native resolution — shared PlayerID team key and dynamic mapping (2026-12-23)
+
+**Round result:** the ordinary native MatchGame fallback, match-state MatchTeam lookup, and dynamic-team mapping converge on one helper: HMGPJFPFGNN.HGJLEHELHNL(). The comparison is therefore a comparison of derived byte keys, not a direct PRI read and not a direct MatchTeam object comparison. The remaining runtime uncertainty is whether IFix replaces any of these paths and which mode configuration is active.
+
+### 19.1 Ordinary MatchGame comparison uses the helper result
+
+Targeted disassembly of MatchGame.IsSameTeam(Player, Player) (RVA 0x6BD123C, virtual Slot 99) shows the native fallback:
+1. Calls Player.get_PlayerID() for each Player argument.
+2. Passes each resulting HMGPJFPFGNN value to HGJLEHELHNL() (RVA 0x78D27A0).
+3. Compares the two returned bytes and produces the equality result.
+
+The MatchGame.IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN) fallback (RVA 0x6BD142C, Slot 100) calls the same helper for both supplied IDs and compares the returned bytes.
+
+In the inspected native fallback bodies, neither overload calls HGLGCJPLLHH.FJIFIJBBABC(), reads the MatchTeam roster dictionaries, nor reads a Player's m_PRIDataPool. This resolves the static source question for the base fallback: ordinary team equality is byte-key equality through HGJLEHELHNL(). It remains possible for IFix to replace the fallback at runtime.
+
+### 19.2 The same key resolves MatchTeam, but through a separate path
+
+HGLGCJPLLHH declares Dictionary<byte, MatchTeam> at object offset +0xF4. Its FJIFIJBBABC(HMGPJFPFGNN) method (RVA 0x6B36DC8) calls the same HGJLEHELHNL(), then uses the returned byte as the key for the dictionary lookup.
+
+MatchTeam stores its byte team ID at +0x50. Native SetTeamID(byte) writes the supplied byte to [this + 0x50]; native GetTeamID() returns that byte. The class also owns several PlayerID-keyed roster dictionaries and exposes teammate add/remove and alive/pending-revive roster operations.
+
+This establishes a shared key-space:
+- MatchGame fallback: compare key(PlayerID_A) with key(PlayerID_B).
+- Match-state lookup: resolve MatchTeam using key(PlayerID).
+- MatchTeam object: stores its byte team ID and PlayerID-keyed roster state.
+
+**Important boundary:** this is not evidence that the MatchGame comparison directly resolves or consults a MatchTeam object. The two paths share the key generator, but the direct call edge from the comparison to the roster lookup is absent in the inspected fallback.
+
+### 19.3 EnableDynamicTeamID switches the key source
+
+HMGPJFPFGNN is a value type with two 32-bit fields, a byte at +0x8, another byte at +0x9, and a 64-bit field at +0x10. The native fallback of HGJLEHELHNL() first checks GameModeSetting.EnableDynamicTeamID at offset +0xAAD:
+- When the setting is absent/disabled, it returns the byte at HMGPJFPFGNN + 0x8.
+- When enabled and the active match context passes its type/context guards, it dispatches to GNFCCFLANDF.OKKGOFFDDKH(PlayerID).
+- If the dynamic-mode context is unavailable or fails those guards, the helper falls back to the byte at +0x8.
+
+The dynamic method is not merely a name-based guess. GNFCCFLANDF declares Dictionary<HMGPJFPFGNN, byte> HFPBMLKIDNL at +0x210; the native fallback of OKKGOFFDDKH() performs a dictionary TryGetValue on that map. The sibling JJEMAPLLMHN(PlayerID, byte) path performs dictionary insertion via set_Item, showing that the mapping is populated/updated rather than read-only.
+
+When the dynamic lookup has no matching entry, its native fallback returns the initialized byte value 255 (also declared as GNFCCFLANDF.JNDENLJPNIN). Do not assume that a missing dynamic-map entry silently reverts to the raw +0x8 byte: the raw fallback is taken by the outer helper when its mode/context guards fail, whereas a successful dispatch into the lookup method can return its 255 default.
+
+### 19.4 IFix can replace both the comparison and the key generator
+
+The native callsites contain these dynamic-patch checks:
+
+| Native method | Patch ID checked | Wrapper used when patched |
+|---|---:|---|
+| GameFacade.IsSameTeam(Player, Player) | 0xBBB | __Gen_Wrap_0 |
+| GameFacade.IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN) | 0x172 | __Gen_Wrap_161 |
+| MatchGame.IsSameTeam(Player, Player) | 0xBBA | __Gen_Wrap_610 |
+| MatchGame.IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN) | 0x171 | __Gen_Wrap_160 |
+| GNFCCFLANDF.OKKGOFFDDKH(PlayerID) | 0x16F | __Gen_Wrap_158 |
+| HMGPJFPFGNN.HGJLEHELHNL() | 0x170 | __Gen_Wrap_159 |
+
+The map-population method JJEMAPLLMHN(PlayerID, byte) also checks IFix and dispatches through a generated wrapper (__Gen_Wrap_4091) before its native dictionary-write fallback.
+
+This confirms patch capability and exact callsite IDs, not patch activation. WrappersManagerImpl.IsPatched(id) consults the runtime patch manager; the static binary alone cannot tell whether the active VM has supplied any of these patch bodies. The native key generator itself is therefore another runtime boundary, not just its callers.
+
+**Correction to §18.3:** the MatchGame PlayerID overload uses __Gen_Wrap_160 at 0x8375A1C (patch ID 0x171). __Gen_Wrap_161 at 0x8375BE4 belongs to the GameFacade PlayerID overload (patch ID 0x172).
+
+### 19.5 Resolved result and exact remaining boundary
+
+The static/native answer is now resolved:
+
+- **Faction/Infection branch:** Player.FactionId reads entity-owned PRI varID 34; IsSameFaction compares those values.
+- **Ordinary MatchGame base fallback:** derives a byte key for each PlayerID through HGJLEHELHNL() and compares the keys.
+- **MatchTeam resolution:** uses that same helper output as the key for Dictionary<byte, MatchTeam>; this is a parallel lookup path, not a direct dependency of the equality fallback.
+- **Dynamic-team modes:** may derive the byte from GNFCCFLANDF's full-PlayerID-to-byte map rather than directly from the PlayerID byte at +0x8.
+
+What cannot be settled statically is the active concrete MatchGame subclass, the live value of EnableDynamicTeamID, and whether the IFix patch IDs listed above are populated in the experimental runtime. The smallest remaining runtime observation is one known same-team pair and one known different-team pair, recording the active MatchGame type, the setting value, the two resulting key bytes, the MatchTeam lookup results, and IsPatched for the relevant IDs. No general PRI-ID sweep or unrelated offset audit is needed.
