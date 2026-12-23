@@ -762,7 +762,7 @@ The map-population method JJEMAPLLMHN(PlayerID, byte) also checks IFix and dispa
 
 This confirms patch capability and exact callsite IDs, not patch activation. WrappersManagerImpl.IsPatched(id) consults the runtime patch manager; the static binary alone cannot tell whether the active VM has supplied any of these patch bodies. The native key generator itself is therefore another runtime boundary, not just its callers.
 
-**Correction to §18.3:** the MatchGame PlayerID overload uses __Gen_Wrap_160 at 0x8375A1C (patch ID 0x171). __Gen_Wrap_161 at 0x8375BE4 belongs to the GameFacade PlayerID overload (patch ID 0x172).
+**Wrapper-index clarification:** the MatchGame PlayerID overload uses __Gen_Wrap_160 at 0x8375A1C (patch ID 0x171). __Gen_Wrap_161 at 0x8375BE4 belongs to the GameFacade PlayerID overload (patch ID 0x172). Keep these two wrapper identities separate when interpreting the native branches.
 
 ### 19.5 Resolved result and exact remaining boundary
 
