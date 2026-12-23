@@ -538,3 +538,69 @@ Stop once the entity identity ↔ replication ownership ↔ relation input link 
 ```
 
 **Interpretive status:** this is a hybrid research map, not a declaration that the example's runtime pointer chain has been validated. Preserve confidence labels and use controlled noncompetitive test observations only where static evidence cannot decide.
+
+
+## 17. Native trace — Player registration and MatchTeam junction (2026-12-23)
+
+**Round result:** the bridge between the concrete `Player` class, its entity-owned PRI pool, and the MatchGame replication registry is now established by matching TH metadata and targeted native disassembly. The remaining uncertainty has moved to the source consumed by the relationship API.
+
+### 17.1 Player is a replication entity by inheritance
+
+The TH type chain is explicit:
+```text
+Player
+  → AttackableEntity
+    → COWReplicationEntity
+      → ReplicationEntity
+```
+This is a direct declaration chain, not an inference from the example's offsets. `AttackableEntity` also exposes the virtual `IsSameTeamWithPlayerID(playerID)` relationship surface.
+
+### 17.2 PRI ownership is attached to the entity instance
+
+`ReplicationEntity` declares `m_PRIDataPool : IPRIDataPool`. `PRIDataPool` declares both possible owner references (`ReplicationEntity m_Owner` and `LReplicationEntity m_LOwner`) and the replication ID, with constructor overloads for each entity family.
+
+Targeted native inspection of `ReplicationEntity.OnReplicationBind(replicationID)` corroborates the initialization path: it checks the entity's `m_PRIDataPool`, constructs the matching PRI pool when absent, passes the entity instance as owner, and stores the resulting interface at `+0x48`. `ReplicationEntity.GetReplicationID()` then obtains the ID through that associated pool. This establishes static/native owner linkage; it is not a live runtime capture.
+
+### 17.3 The entity is registered in MatchGame by its PRI replication ID
+
+`COWReplicationEntity.RegisterEntity()` dispatches to `MatchGame.RegisterRepEntity(ReplicationEntity)`. The native body of `MatchGame.RegisterRepEntity` obtains the entity replication ID, accesses `MatchGame.m_ReplicationEntitis` at `+0x6C`, and adds the entity instance under that ID.
+
+Therefore the established class/lifecycle path is:
+```text
+Player
+  → AttackableEntity
+  → COWReplicationEntity.RegisterEntity()
+  → MatchGame.RegisterRepEntity(Player)
+  → m_ReplicationEntitis[replicationID] = Player
+```
+
+The registry is heterogeneous: it contains descendants of `ReplicationEntity`, not Players exclusively. Other confirmed descendants include `BaseLevelObject`, `MatchTeam`, and `NetworkPet`. The sample's avatar-presence test can act as a candidate Player discriminator, but is not a declared runtime type check.
+
+### 17.4 MatchTeam is a second replicated model for team membership
+
+`MatchTeam` itself derives from `COWReplicationEntity`, so it participates in the replicated-entity family. Its metadata declares multiple dictionaries keyed by player ID and valued by `Player`, plus a team-player-info dictionary. It exposes team-index/team-ID accessors and methods such as `AddTeammate(Player,...)` and `RemoveTeammate(playerID,...)`.
+
+`GameFacade` separately declares `CurrentLocalTeam()`, `CurrentLocalPlayerTeamIndex()`, `IsSameTeam(Player,Player)`, `IsSameTeam(playerID,playerID)`, and `GetRelationWithTrackedPlayer(playerID)` overloads. This makes the match/team roster a concrete source candidate for relationship classification, alongside per-entity PRI data.
+
+**Not yet proven:** the current static pass has not shown that `GameFacade.IsSameTeam` or `GetRelationWithTrackedPlayer` directly reads `MatchTeam` dictionaries, nor has it shown that those methods consume a particular PRI variable. Do not label either source authoritative solely from declarations.
+
+### 17.5 Effect on the example workflow
+
+The example's conceptual design—enumerate replicated entities, distinguish Player-like instances, then use avatar/transform data for spatial presentation—now has a stronger architectural basis: Player is actually a `ReplicationEntity` descendant registered by PRI ID in MatchGame.
+
+The example's exact consumer base expression remains unresolved. The dictionary fields are declared on `MatchGame`, while its source variable is obtained through a GameFacade/BaseGame path; do not treat `currentGame + 0x6C` as validated without proving that runtime base is the concrete `MatchGame` instance. The sample also contains no final box draw call.
+
+The local player remains a separate semantic lookup/cross-check rather than an ordinary item in the sample's entity loop. Keep `m_LReplicationEntitis` separate; that second family was not traced in this round.
+
+### 17.6 Revised next step
+
+The Player ↔ PRI owner ↔ MatchGame registry bridge is closed for static/native evidence. Do not continue re-proving it.
+
+Next, trace one relationship path only—prefer `GameFacade.GetRelationWithTrackedPlayer(playerID)` or `GameFacade.IsSameTeam(Player,Player)`—and classify whether its immediate source is:
+1. the `MatchTeam` replicated roster/model,
+2. a Player-owned PRI variable,
+3. another match-level relationship subsystem.
+
+Stop when the source category is established or static evidence reaches a runtime-only boundary. If runtime-only, the minimal observation is a controlled same-team/different-team comparison while observing relation results and MatchTeam membership changes alongside PRI change callbacks. Do not enumerate unrelated PRI IDs or reopen completed phases.
+
+**Evidence boundary:** conclusions in this section are from TH metadata plus targeted native disassembly. They establish class relationships, ownership and registration mechanics, not the contents of a live match or a server-authoritative guarantee.
