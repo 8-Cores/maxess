@@ -604,3 +604,103 @@ Next, trace one relationship path only—prefer `GameFacade.GetRelationWithTrack
 Stop when the source category is established or static evidence reaches a runtime-only boundary. If runtime-only, the minimal observation is a controlled same-team/different-team comparison while observing relation results and MatchTeam membership changes alongside PRI change callbacks. Do not enumerate unrelated PRI IDs or reopen completed phases.
 
 **Evidence boundary:** conclusions in this section are from TH metadata plus targeted native disassembly. They establish class relationships, ownership and registration mechanics, not the contents of a live match or a server-authoritative guarantee.
+
+
+## 18. Relationship lineage — PRI faction path, MatchGame dispatch, and MatchTeam key (2026-12-23)
+
+**Round result:** relationship classification is mode-dependent. A PRI-backed faction path is directly established for the Infection/faction branch; the ordinary MatchGame branch delegates to a mode-level virtual comparison and has a separate PlayerID/MatchTeam identity model. Do not collapse these into one universal source.
+
+### 18.1 GameFacade selects between faction and MatchGame paths
+
+Targeted native disassembly of `GameFacade.IsSameTeam(Player, Player)` (RVA `0x69F014C`) shows:
+1. An IFix dynamic-wrapper branch is checked first (`ILFixDynamicMethodWrapper.__Gen_Wrap_0` at `0x836AF78`).
+2. In its native fallback, it calls `GameFacade.IsTeammateOfSameFaction()` (`0x69FAF3C`).
+3. The helper's native fallback calls `GameFacade.IsUGCInfectionMode()` (`0x6A065FC`).
+4. If that faction-mode condition is true, the path calls `GameFacade.IsSameFaction(Player, Player)` (`0x69FADCC`).
+5. Otherwise it obtains the active `MatchGame` instance and dispatches its virtual `IsSameTeam(Player, Player)` implementation through Slot 99.
+
+The PlayerID overload `GameFacade.IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN)` (RVA `0x69F3254`) has the corresponding mode split and delegates its ordinary branch through MatchGame Slot 100. The relation enum remains `Friendly=0`, `Hostile=1`, `None=2`.
+
+### 18.2 Faction/ Infection branch: direct PRI variable evidence
+
+The TH Player implementation exposes `get_FactionId()` at RVA `0x694446C`. Its native body:
+- loads the Player's `m_PRIDataPool` interface from `Player + 0x48`;
+- supplies `varID = 34` to the typed integer read dispatch;
+- returns the resulting integer.
+
+The same Player type's `OnUserDefineReplicationInfo()` (RVA `0x6946C10`) contains a matching native registration call using `varID = 34` and a change callback. The declaration of `IRepDataPool` confirms the typed `AddData(uint, int, DataChangedHanlder<int>)` and `GetDataInt32(uint)` interface operations.
+
+Native `GameFacade.IsSameFaction(Player, Player)` calls `get_FactionId()` for both Player instances and compares the returned values.
+
+**Conclusion:** in the Infection/faction branch, the classification input is directly PRI-backed through Player variable 34. This proves registration and consumption through the entity-owned replication pool in the native client path. It does not, by itself, prove the backend's server-authority policy or that the same variable is used in every game mode.
+
+### 18.3 Ordinary MatchGame branch: PlayerID and dynamic dispatch
+
+Outside the faction-mode branch, `GameFacade` delegates to the active MatchGame virtual methods:
+- Slot 99: `IsSameTeam(Player, Player)`, RVA `0x6BD123C`.
+- Slot 100: `IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN)`, RVA `0x6BD142C`.
+
+The native bodies check IFix dynamic wrappers before their fallback implementation. The Player overload's fallback obtains `Player.get_PlayerID()` for its inputs; the inspected body does not visibly read `m_PRIDataPool` or call a typed `IRepDataPool.GetData*` accessor. Therefore this branch must not be described as directly PRI-backed on current evidence. Its concrete runtime result can also be altered by an IFix wrapper.
+
+A same-named override found during the scan (`EIAAEAPNCFG.IsSameTeam`) is **not** a MatchGame override: its ancestry is `EIAAEAPNCFG → DPKGIOHBNHA → APCAJMIELNG`, not `MatchGame`. It is excluded from conclusions about the active MatchGame virtual path. No concrete override in the current MatchGame inheritance scan was established; the active mode's IFix/runtime behavior remains a relevant boundary.
+
+### 18.4 MatchTeam supplies a distinct match-level roster model
+
+The current match-state class `HGLGCJPLLHH` declares `Dictionary<byte, MatchTeam>` at field `+0xF4`. Its method `FJIFIJBBABC(HMGPJFPFGNN)` (RVA `0x6B36DC8`) uses `HMGPJFPFGNN.HGJLEHELHNL()` to obtain a byte key, then looks up the corresponding `MatchTeam` in that dictionary.
+
+`MatchTeam` itself derives from `COWReplicationEntity`. Its metadata declares:
+- a byte at `+0x50`, with `SetTeamID(byte)` / `GetTeamID()`;
+- multiple dictionaries keyed by `HMGPJFPFGNN` and valued by `Player`;
+- teammate add/remove operations and alive/pending-revive roster accessors.
+
+The `HMGPJFPFGNN` value type has a byte at `+0x8`; `HGJLEHELHNL()` returns a byte from this identity structure in its normal fallback. This is the same byte-shaped key consumed by the `HGLGCJPLLHH` dictionary lookup.
+
+**Evidence boundary:** this establishes a concrete PlayerID-byte → MatchTeam lookup path and a replicated MatchTeam roster model. It does **not** prove that the ordinary `MatchGame.IsSameTeam` fallback directly calls `HGLGCJPLLHH.FJIFIJBBABC` or reads the MatchTeam dictionaries. The relation-to-roster call edge remains unproven, and the IFix wrapper may replace the fallback.
+
+### 18.5 GetRelationWithTrackedPlayer is observer/tracking-aware
+
+The one-argument `GameFacade.GetRelationWithTrackedPlayer(playerID)` (RVA `0x69FAFD8`) obtains `CurrentLocalPawn()`, then resolves `ONIFEDDFOOH.get_TrackingPlayer()` through interface Slot 31. It derives the tracking Player's `PlayerID`, compares the supplied ID against that tracked-player context via `GameFacade.IsSameTeam(HMGPJFPFGNN, HMGPJFPFGNN)`, and inverts the same-team boolean to produce `Friendly` or `Hostile`. Guard/invalid paths can return `None`.
+
+The two-argument overload `GetRelationWithTrackedPlayer(playerID, trackedPlayerID)` performs the corresponding explicit-ID relation comparison and also has `None` guard paths.
+
+**Implication:** this API is not merely a lookup against a fixed local-player ID. Its one-argument path is aware of the current pawn's tracked Player, which matters for observer, replay, and other tracked-view contexts. For a local-player-only classification path, use the semantic local-player identity separately; do not assume this tracked-player reference always equals the local Player.
+
+### 18.6 Updated hybrid map and stopping point
+
+```text
+MatchGame entity registries
+  └─ ReplicationEntity entry keyed by replicationID
+       └─ Player instance
+            ├─ Player-owned PRIDataPool
+            │    └─ FactionId varID 34
+            │         └─ Infection/faction-mode comparison
+            │
+            ├─ PlayerID (HMGPJFPFGNN)
+            │    ├─ MatchGame.IsSameTeam virtual Slot 99/100
+            │    │    └─ IFix may replace native fallback
+            │    └─ byte lookup key
+            │         └─ HGLGCJPLLHH.MatchTeam dictionary
+            │              └─ MatchTeam roster maps PlayerIDs to Players
+            │
+            └─ Avatar / transform spatial adapter
+                 └─ world-space anchors for presentation
+
+CurrentLocalPawn → ONIFEDDFOOH.get_TrackingPlayer()
+  └─ tracked PlayerID → GetRelationWithTrackedPlayer
+       └─ IsSameTeam(PlayerID, PlayerID) → Friendly / Hostile / None
+```
+
+**What is closed:** the PRI FactionId read/registration route for the faction-mode branch, the GameFacade mode split, the MatchGame virtual dispatch surface, and the existence/keying of the MatchTeam roster model.
+
+**What remains open:** whether the active non-faction MatchGame comparison uses the MatchTeam roster directly or relies on the PlayerID byte-key fallback, and whether an IFix wrapper changes that result in the target runtime. Do not claim a universal PRI source or a universal MatchTeam source.
+
+### 18.7 Next bounded step
+
+Resolve only the ordinary MatchGame path's runtime implementation boundary:
+1. identify the active concrete MatchGame class in the experimental session;
+2. determine whether IFix supplies the `MatchGame.IsSameTeam` wrapper (the base body checks a dynamic wrapper);
+3. compare the resulting relation output against the same players' PlayerID byte key and the resolved MatchTeam roster membership.
+
+If static evidence cannot identify the active wrapper/implementation, the smallest controlled observation is a same-team versus different-team comparison recording: active MatchGame class, wrapper presence, each PlayerID-derived key, MatchTeam lookup result, and `GetRelationWithTrackedPlayer` output. No unrelated PRI-ID sweep or general offset audit is warranted.
+
+**Evidence status:** metadata plus targeted native disassembly. This establishes client-side data flow and object ownership, not live runtime population or a formal server-authoritative guarantee.
