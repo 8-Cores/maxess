@@ -1,0 +1,476 @@
+# FREEFIRE PROJECT — Project Footprint & Memory Aid
+
+**Document type:** Continuity brief / working memory / test-context ledger  
+**Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
+**Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
+**Last consolidated:** 2026-12-23
+**Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
+
+---
+
+## 0. Purpose of this document
+
+This file is the continuity anchor for future work in this project. It records:
+
+1. The user's project instructions and corrections.
+2. The artifact set and identity fingerprints.
+3. The investigations already performed and what they actually establish.
+4. The candidate offset header supplied from an external source and the independent verification status.
+5. The distinction between confirmed facts, historical observations, hypotheses, and unresolved questions.
+6. The next work items, so a future assistant should continue from the current state rather than restart or ask for files already present.
+
+This is a **project memory aid**, not a claim that every value in a third-party offset list is correct. Preserve evidence provenance and confidence labels.
+
+## 1. User instructions and project rules
+
+### 1.1 Scope and target identity
+
+- The active project is **FREEFIRE PROJECT**.
+- The current target is **`com.dts.freefireth`**, not the older `com.dts.freefiremax` target.
+- The current TH project files are stored together under `/FREEFIRE PROJECT/com.dts.freefireth/`.
+- Use `dump.cs` as a metadata map when useful, but verify important claims against the native binary where appropriate.
+- Do not silently mix ARM64 Free Fire MAX observations with ARM32 Free Fire TH offsets.
+- Keep documentation inside the current project folder, under `DOCUMENTATION/`.
+- The user asked that the project not be reduced to the ACE report. ACE is a separate analysis branch. The controlling parent objective is recorded in §1.3 and must govern task selection.
+
+### 1.2 Evidence discipline
+
+- Treat third-party offsets as **candidates**, not facts.
+- For each offset, identify its owning class/structure, field type, and whether it is an object offset, static-field offset, RVA, VA, or another kind of address.
+- A matching number alone does not validate the external label attached to it.
+- Separate source-level metadata evidence from native disassembly and runtime validation.
+- Do not call a game version or OB designation confirmed unless APK/package metadata or a trusted build manifest establishes it.
+- Preserve original files; record hashes before transforming or patching anything.
+- Do not ask the user to re-upload artifacts already present in the project library.
+
+### 1.3 Parent objective — explicit and controlling (2026-12-23)
+
+**PARENT OBJECTIVE: represent entities that are not friends, as well as the local player, inside a 2D box, using server-replication data associated with the actual entity.**
+
+This exact objective governs the choice of every next step. Do not replace it with “map entity families to rendering”, and do not turn an offsets list, camera helper, transform helper, or report into a new objective.
+
+The shortest-path rule is strict: identify one unresolved question that materially affects this objective, use the smallest relevant existing artifact/evidence set, and stop when that question is answered. Do not validate every candidate offset or every example-source access expression. Preserve the distinction between metadata declarations, native implementation, runtime behavior, and external-source assumptions.
+
+**Test-context clarification (user, 2026-12-23):** The target is a noncompetitive experimental simulation, not a live competitive environment. Do not classify the work as competitive-match cheating solely because the target is Free Fire, and do not require a disconnected synthetic substitute by default. Work may proceed against the stated experimental target, while preserving evidence boundaries between static metadata, native implementation, and controlled runtime observations. Keep the project focused on entity classification and 2D representation; aim automation, weapon/movement manipulation, hitbox exploitation, and anti-cheat evasion remain outside the parent objective.
+
+### 1.4 Historical user request kept separate
+
+An earlier, separate Free Fire research thread (2026-11-08) asked to identify original in-game animation motions—not substitute animations—by tracing `dump.cs` and `libil2cpp.so`, including run, weapon, jump, aim, fire, reload, crouch, prone, skeleton and FBX-related data. The user explicitly required resource files to be linked before claiming actual animation extraction; a method name or resource ID alone is insufficient.
+
+That earlier thread involved a different ARM64 dataset and must **not** be treated as proof that the current TH ARM32 files contain the same classes, resources, offsets, or animation assets. Revisit it only if the user explicitly returns to animation extraction and supplies/identifies the corresponding resource set.
+
+## 2. Current artifact inventory
+
+All of these are present in the Library folder `/FREEFIRE PROJECT/com.dts.freefireth/`:
+
+| Artifact | Size (bytes) | Role |
+|---|---:|---|
+| `dump.cs` | 69,504,587 | IL2CPP managed type/method map |
+| `libil2cpp.so` | 173,727,088 | Main IL2CPP native library |
+| `global-metadata.dat` | 45,767,356 | IL2CPP metadata |
+| `libanogs.so` | 3,973,352 | AnoSDK / ACE-related native library |
+| `libanort.so` | 1,579,092 | Native bridge-related library |
+| `libunity.so` | 15,663,012 | Unity runtime library |
+
+Other project documentation already present:
+
+- `DOCUMENTATION/README.md`
+- `DOCUMENTATION/reports/ARTIFACT_MANIFEST.sha256`
+- `DOCUMENTATION/reports/ACE_STATIC_ANALYSIS.md`
+- `DOCUMENTATION/reports/MATCHGAME_COMPARISON.md`
+
+### 2.1 Artifact fingerprints recorded in the existing manifest/report
+
+| Artifact | Identity / fingerprint |
+|---|---|
+| `dump.cs` | SHA-256 `65bd410833b6abb9a003855dac45000d651cbd03b2ca89144e233c4a9977e399` |
+| `libanogs.so` | ELF32 ARM EABI5; Build ID `eb87ab01f1e06ee8ecc6963861a5957cba015352`; SHA-256 `fc22236ad446a5c2397f452ccea3c248822a77a5e8bc66e7f05fbd733e63b1f7` |
+| `libanort.so` | ELF32 ARM EABI5; Build ID `4fcf69417ed0f88b78b5f84ec910f7e4a7652912`; SHA-256 `1d8d78ea8e00df29c20eaff23099a9c0f3d7d51f19be896453c07c4a0552f51e` |
+| `libil2cpp.so` | ELF32 ARM EABI5; Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`; SHA-256 `abcbda0b2c3ce1f366f59e4df631472507945ca42730131d7e8b00c7b04e3d8b` |
+| `global-metadata.dat` | Magic `0xFAB11BAF`; metadata version `31`; SHA-256 `a7e0df475c8f0a589759bac55221127a7aeeab83f23a770960e47460a4170e6c` |
+| `libunity.so` | ELF32 ARM EABI5; Build ID note `16b9c376b85a7dc0`; SHA-256 `651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321` |
+
+**Identity caution:** an earlier baseline archive was labelled `com.dts.freefireth`, version `1.135.1`, Unity `2018.4.12f1`, ARMv7, metadata v31. Treat that as the archive's recorded baseline, not independent proof that every currently stored binary was extracted from that exact APK build. The ACE report explicitly notes that the exact package version / OB label was not independently established from an APK manifest or trusted build manifest in that analysis pass. Do not label this dataset OB56 without new matching evidence.
+
+The `libil2cpp.so` executable `.text` segment was recorded as starting at virtual address `0x012D71F0`, size `0x08D036D0`. A method RVA falling inside `.text` is a consistency check, not cryptographic proof that the dump and binary are from precisely the same build.
+
+## 3. Current MatchGame / GameFacade findings
+
+Source: current `dump.cs`; the detailed comparison is in `DOCUMENTATION/reports/MATCHGAME_COMPARISON.md`.
+
+### 3.1 TH ARM32 declarations
+
+- `COW.GameFacade`, `TypeDefIndex 13570`:
+  - static `CurrentGame` at `0x0`
+  - static `CurrentMatchGame` at `0x4`
+- `COW.MatchGame`, `TypeDefIndex 13578`, derives from `COWGameBase`:
+  - `m_Match` (`HGLGCJPLLHH*`) at object offset `0x50`
+  - `m_GameModeSetting` at `0x54`
+  - `m_ReturnToLobbyRequest` at `0x58`
+  - `m_CameraModeManager` at `0x5C`
+  - `m_LevelObjectManager` at `0x60`
+  - `m_ZoneObjectManager` at `0x64`
+  - `m_MetaManager` at `0x68`
+  - `m_ReplicationEntitis` (`Dictionary<uint, ReplicationEntity>`) at `0x6C`
+  - `m_LReplicationEntitis` (`Dictionary<uint, LReplicationEntity>`) at `0x70`
+  - `m_GRIDataPool` at `0x74`
+  - `m_CameraControllerManager` at `0x78`
+- `COW.BaseGame`, `TypeDefIndex 38808`: listed instance fields span `0x8` through `0x4D`; the first `MatchGame` field begins at `0x50`, consistent with ARM32 pointer/alignment layout.
+- `HGLGCJPLLHH`, `TypeDefIndex 34472`: concrete type of `MatchGame.m_Match`; it is a substantial match-state class. Its fields begin at `0x8`. Its lifecycle and obfuscated field semantics are not yet mapped.
+- `CameraControllerManager`, `TypeDefIndex 34338`, derives from `MonoBehaviour`:
+  - first listed `Camera` field at `0x10`
+  - second listed `Camera` field at `0x14`
+  - `get_GameCamera()` exists at RVA `0x6AD9838`
+  - The backing field read by the getter is **not established** from dump metadata alone. Do not assume `+0x10` or import the old Max `+0x20` path.
+
+### 3.2 Historical Max ARM64 observations — not portable to TH
+
+These were recorded in earlier work and are historical observations, not independently revalidated against the current TH binary:
+
+- `GameFacade` class cell RVA `0x0AD68E18`
+- `MatchGame` class cell RVA `0x0AD6D960`
+- `Il2CppClass.static_fields` observed at `+0xB8`
+- old `GameFacade.CurrentMatch` static-fields offset `+0x8`
+- old `MatchGame.m_Match` object offset `+0x90`
+- old `MatchGame.m_ReplicationEntitis` object offset `+0xC0`
+- old `MatchGame.m_CameraControllerManager` object offset `+0xD8`
+- old camera-manager `GameCamera` member at `+0x20`
+
+### 3.3 Direct comparison
+
+| Semantic role | Max ARM64 (historical) | TH ARM32 (current dump) |
+|---|---:|---:|
+| GameFacade match static | `+0x8` (`CurrentMatch`) | `+0x4` (`CurrentMatchGame`) |
+| MatchGame match object | `+0x90` | `+0x50` |
+| Replication entity dictionary | `+0xC0` | `+0x6C` |
+| Local replication dictionary | not recorded | `+0x70` |
+| Camera controller manager | `+0xD8` | `+0x78` |
+| Camera-manager GameCamera | `+0x20` historical | getter exists; backing field unresolved |
+
+**Interpretation:** the high-level architecture is recognizably similar, but field names and offsets differ. Similar names do not prove identical semantics. Do not transplant Max ARM64 offsets, class-layout assumptions, or camera paths into TH ARM32.
+
+## 4. Independent review of the externally sourced `Offsets` header
+
+The user supplied a C++ `Offsets` class and requested independent verification. Its entries are third-party candidate values. The first review compared its structural fields with the current `dump.cs` and inspected the stated `GameFacadeRva` against `libil2cpp.so`.
+
+### 4.1 Confirmed structural matches
+
+| Header entry | Value | Verification |
+|---|---:|---|
+| `CurrentGame` | `0x0` | Matches `GameFacade.CurrentGame` static field declaration |
+| `CurrentMatchGame` | `0x4` | Matches `GameFacade.CurrentMatchGame` static field declaration |
+| `CurrentMatch` | `0x50` | Matches `MatchGame.m_Match` object field offset, but the header's generic name is ambiguous |
+| `LevelObjectManager` | `0x60` | Matches `MatchGame.m_LevelObjectManager` |
+| `DictionaryEntities` | `0x6C` | Matches `MatchGame.m_ReplicationEntitis` |
+| `CameraControllerManager` | `0x78` | Matches `MatchGame.m_CameraControllerManager` |
+
+These are confirmed as **metadata field positions** for the stated class fields. They are not, by themselves, a validated runtime pointer chain.
+
+### 4.2 Incorrect or mislabeled entries
+
+- `GameFacadeRva = 0x69ECF50`: inspected in the current `libil2cpp.so`; this RVA corresponds to `GameFacade.CurrentGameSimulationTimer()`, not the GameFacade class object / class cell. Do not use it as a class address.
+- `LevelObjectManagerAlt = 0x68`: at this position `MatchGame` declares `m_MetaManager`, not a second LevelObjectManager. The header label is wrong for this class layout.
+
+### 4.3 Plausible offsets whose semantics are not proven
+
+The following values were checked against the available dump context but must not be treated as semantically confirmed merely because a field exists at the same position:
+
+- `MatchStatus = 0x8C`: the corresponding field in `HGLGCJPLLHH` is an internal/interface-typed field; the name “MatchStatus” is not established.
+- `LocalPlayer = 0x94`: no matching `Player` field on `HGLGCJPLLHH` was established in the current dump search; the earlier note claiming one existed on that type is withdrawn. `GameFacade.CurrentLocalPlayer()` exists as a method, but does not validate the raw field claim.
+- `CurrentObserver = 0xB4`: the observer meaning is not established from the field position/type alone.
+- `MatchPlayerList1 = 0xE0` and `MatchPlayerList2 = 0xE4`: `List<Player>`-typed fields exist at those positions, but their precise semantics are not established.
+- `StaticClass = 0x5C` and `StaticFields = 0x5C`: not independently validated as general IL2CPP class-layout offsets. Do not assume they are universal or even refer to the same structure.
+- `GameFacade = 0xA3E7334`, `InitBase = 0xA150120`, `InitBaseJson = 0xAA34080`, `LibBaseRef = 0xA77AC000`: not validated as portable RVAs or stable addresses. Their address domain and build provenance must be established first.
+
+### 4.4 Not yet audited
+
+The remainder of the external header includes player/profile, avatar, camera, collider, aiming, weapon, loot, movement, transform, and bone offsets. These have **not** been independently verified in the current review. No blanket endorsement should be inferred from the few MatchGame matches.
+
+Because portions of that header are explicitly organized around aiming, hit data, player colliders, weapon manipulation, and gameplay advantages, future review should remain limited to benign static architecture, type-layout validation, compatibility research, and offline documentation—not operational instructions for cheating, opponent tracking, automated targeting, or manipulating live gameplay.
+
+## 5. ACE / AnoSDK branch — separate from the main MatchGame thread
+
+An initial static report exists at `DOCUMENTATION/reports/ACE_STATIC_ANALYSIS.md`. It is a side branch, not the project's sole purpose.
+
+Recorded observations:
+
+- `libanogs.so` exports an `AnoSDK*` API family and contains strings associated with scanning, debugger state, root/emulator classification, inline-hook integrity, and reporting.
+- `libanort.so` exports `ELF_HOOK_BRIDGE_stub*` symbols and imports process, memory, dynamic-loader, and networking APIs. Its exact role is not established by names alone.
+- `dump.cs` contains `AnoSDKNamespace` wrappers and an obfuscated managed/native bridge referencing library name `anogs`.
+- The managed dump includes `EAno.Proto` anti-data / security-report message types.
+- Both native security-related libraries import `ptrace`; this alone does not establish the purpose of each call site.
+
+### 5.1 HWBP question status
+
+The user previously asked whether the analysis indicates that any hardware-breakpoint hook (HWBP) is detected, or whether all such hooks are detected.
+
+Current defensible answer: **unconfirmed**. Existing strings/imports are indicators of anti-debugging or integrity-related functionality, but there is no established code path that reads ARM debug registers, enumerates hardware breakpoint slots, or proves universal HWBP detection. Do not claim either “all HWBP is detected” or “HWBP is undetectable” without direct supporting evidence.
+
+No runtime bypass tests or anti-cheat evasion work were performed. The report is static and preliminary.
+
+## 6. User prompts / requests captured as project intent
+
+The following is a faithful summary of project-level requests known from the conversation history; it is not a verbatim transcript of every prompt:
+
+1. The user named the working effort **FREE FIRE PROJECT** and provided `libanogs`, `libanort`, and other matching files in one project folder; they authorized using `dump.cs` as a map when helpful.
+2. The user asked for continuation of security analysis, but later clarified that the project should not be narrowed to the ACE report.
+3. The user requested a check of the MatchGame structure and the differences between paths previously investigated in the 64-bit Free Fire Max build and the current 32-bit TH build.
+4. The user supplied an externally sourced C++ offsets header and asked the assistant to verify it independently rather than accept it as-is.
+5. The user requires continuity: use the existing project artifacts and previous findings; do not restart from scratch or conflate the current TH build with the old Max build.
+6. Earlier, in a separate research branch, the user asked for original animation identification and insisted that resource data be linked before asserting extraction results. Keep that branch separate from the present MatchGame / offsets verification unless explicitly reactivated.
+
+## 7. Testing and verification ledger
+
+| Item | Status | Evidence / caveat |
+|---|---|---|
+| Current project target is `com.dts.freefireth` | Confirmed by user | Explicit scope correction |
+| Current native set is ARM32 / ELF32 | Confirmed | ELF headers / artifact report |
+| Metadata magic and version | Confirmed | `0xFAB11BAF`, v31 |
+| `GameFacade` static fields `0x0` / `0x4` | Confirmed in dump | Metadata declaration, not runtime storage validation |
+| `MatchGame.m_Match` at `0x50` | Confirmed in dump | Field declaration/type |
+| `MatchGame.m_ReplicationEntitis` at `0x6C` | Confirmed in dump | Typed as `Dictionary<uint, ReplicationEntity>` |
+| `MatchGame.m_LReplicationEntitis` at `0x70` | Confirmed in dump | Typed as `Dictionary<uint, LReplicationEntity>` |
+| `MatchGame.m_CameraControllerManager` at `0x78` | Confirmed in dump | Field declaration/type |
+| `GameFacadeRva 0x69ECF50` | Rejected as class address | Maps to `CurrentGameSimulationTimer()` method |
+| `LevelObjectManagerAlt 0x68` | Rejected label | `m_MetaManager` occupies this field position |
+| Observer / local-player / status labels in third-party header | Unverified semantics | Type/offset alone insufficient |
+| Camera getter backing field | Unresolved | Getter RVA known; backing field requires disassembly |
+| `Il2CppClass.static_fields` layout for TH | Unresolved | Do not reuse old ARM64 `+0xB8` assumption |
+| Exact APK build / OB label | Unresolved | Baseline archive label is not enough; manifest matching needed |
+| Runtime behavior / live memory chain | Not tested | Work so far is static metadata and binary inspection |
+
+## 8. Address and terminology rules
+
+Always label each address correctly:
+
+- **RVA:** offset relative to an ELF image's load base / image mapping convention.
+- **VA:** virtual address in a particular image or process context.
+- **Runtime address:** process-specific address after load bias / relocation.
+- **Object offset:** byte offset inside a managed/native object.
+- **Static-field offset:** offset inside a class's static-field storage, not an RVA.
+- **Metadata field declaration:** the offset printed by the IL2CPP dump for a field; useful evidence, but not proof that the runtime object instance is currently valid or populated.
+
+Never use one category as another. In particular, a GameFacade method RVA is not a GameFacade class pointer, and a static field offset is not a process address.
+
+## 9. Current working conclusions
+
+1. The active dataset is a 32-bit ARM Free Fire TH set; old 64-bit Max values are historical comparison material only.
+2. The basic GameFacade → MatchGame → match-state / replication-container / camera-manager architecture is visible in the TH metadata.
+3. Several structural values in the third-party header coincide with actual MatchGame field declarations, but the header mixes correct offsets, misleading labels, unverified semantics, and address-domain ambiguity.
+4. The third-party header is not globally validated. The majority of its gameplay-related fields remain unaudited.
+5. Static metadata does not establish runtime lifecycle, object validity, field semantics, or server behavior.
+6. The controlling parent objective is the 2D entity-representation goal stated in §1.3 and §13. The user identifies the target as a noncompetitive experimental simulation; keep the analysis within that test context and do not infer a live competitive setting.
+
+## 10. Next steps — parent objective and bounded evidence route
+
+### Controlling parent objective
+
+**Represent entities that are not friends, as well as the local player, inside a 2D box, using server-replication data associated with the actual entity.**
+
+The objective is recorded exactly so later work does not drift into a generic renderer survey or a blanket offset audit.
+
+### Evidence already recovered
+
+- The TH metadata declares two separate replicated entity families: `ReplicationEntity` under the Unity-component `Entity` path, and `LReplicationEntity` under the pooled `LEntity` path.
+- `ReplicationEntity` declares a PRI data-pool reference, first-PRI-received state, replication binding/ID, and message/data synchronization entry points. `COWReplicationEntity` supplies local-entity classification/registration hooks.
+- `Player` is a concrete specialization of the `AttackableEntity` branch; the static architecture also includes non-Player replicated categories.
+- Transform and rendering abstractions differ by entity family; there is no evidence-backed universal “entity = one rectangle” primitive.
+- Camera-controller selection and Unity Camera projection APIs are statically mapped. Live per-instance camera/render state is not established.
+- `IRepDataPool` exposes typed `AddData`/`GetData`/`SetData` methods keyed by `uint varID`; `IPRIDataPool` adds `GetReplicationID()`. `PRIDataPool` records an owning `ReplicationEntity` or `LReplicationEntity` plus the replication ID. This proves a per-entity data-pool association at the class-declaration level, but the variable IDs and their meanings remain unresolved.
+- Relationship semantics are represented explicitly by `EFactionRelationType` (`Friendly`, `Hostile`, `None`). `GameFacade` declares `IsSameTeam` overloads, `GetRelationWithTrackedPlayer` overloads, and `CheckSameTeam`; `AttackableEntity` declares `IsSameTeamWithPlayerID`. These signatures identify the correct semantic junction, but do not yet prove whether the result is sourced from PRI data, another match-state structure, or a combination.
+
+### What remains unproven
+
+- Metadata declarations alone do not establish the contents or meaning of runtime PRI payloads, the server-authoritative semantics of each field, or how a live instance is populated.
+- The relation enum and classification APIs are known, but their data lineage is not: it is not yet established which inputs/fields determine `Friendly` versus `Hostile`, whether those inputs are PRI-registered variables, or how the local player identity is supplied.
+- No complete runtime entity-to-render call path or per-instance bound has been established.
+
+### Shortest-path decision
+
+Do not reopen Phases 1–4 or resume the broad offset audit. The next bounded task is to trace the relationship-classification lineage: `GetRelationWithTrackedPlayer`, `IsSameTeam`, `CheckSameTeam`, and `AttackableEntity.IsSameTeamWithPlayerID`, then establish whether their inputs come from the entity-owned PRI pool or a separate match/team data structure. This directly decides how the parent objective distinguishes friendly entities from other entities. Stop once that data source and its limitations are established; only then consider the already-mapped Player spatial representation and camera/projection baseline. The user-described noncompetitive experimental setting is the working test context.
+
+### Deprioritized items
+
+- Blanket offset verification and all unrelated entries in the external header.
+- `TimeService` and timer values unless a separate, legitimate timing question is raised.
+- Blanket runtime enumeration and unrelated player/weapon/aim/movement/hitbox/anti-cheat branches. Do not inspect those merely because the source bundle contains them.
+- Repeating integrity/provenance checks already closed in Phase 1.
+
+### Documentation hygiene
+
+Keep this footprint as the primary record. Update it in place; create a report only for a substantial, independently useful finding. The external offsets roadmap is now a historical audit record, not an active roadmap.
+
+## 11. Instructions to the next assistant / future session
+
+Start by reading this file and the relevant already-existing phase-closure documents. Use the Library artifacts already present; do not ask for the same files again. The current target is `com.dts.freefireth` ARM32. Never silently reuse `com.dts.freefiremax` ARM64 observations. Most importantly, preserve the exact parent objective from §1.3: represent entities that are not friends, plus the local player, in a 2D box using server-replication data associated with the actual entity. Follow the shortest evidence path within the user-described noncompetitive experimental test context. Do not turn an available source bundle or offset list into a new audit objective. Use external sources to clarify the route and formulate hypotheses, not to expand the task. Reopen a completed phase only if new evidence directly invalidates a conclusion. Keep the footprint as the primary continuity record and update it in place. Do not make the ACE report the project's center unless the user asks.
+
+---
+
+## Source files in the project
+
+- `dump.cs`
+- `libil2cpp.so`
+- `global-metadata.dat`
+- `libanogs.so`
+- `libanort.so`
+- `libunity.so`
+- `DOCUMENTATION/reports/MATCHGAME_COMPARISON.md`
+- `DOCUMENTATION/reports/ACE_STATIC_ANALYSIS.md`
+- `DOCUMENTATION/reports/ARTIFACT_MANIFEST.sha256`
+
+## Latest continuation — original offsets header recovered (2026-12-21)
+
+The user supplied the complete `EspLines::Offsets` C++ header. This resolves the original-header recovery blocker in `DOCUMENTATION/reports/OFFSETS_AUDIT_ROADMAP.md`. The source comment attributes it to `FF TH 133.1 v7a`, but this is not independently authenticated as the exact current `com.dts.freefireth` sample.
+
+First-pass safe structural comparison against the current TH `dump.cs`:
+- `CurrentMatchGame = 0x4`: matches the `GameFacade.CurrentMatchGame` static-field declaration.
+- `CurrentMatch = 0x50`: matches `MatchGame.m_Match`, an instance field; the generic header label must not be mistaken for a GameFacade static field.
+- `DictionaryEntities = 0x6C`: matches `MatchGame.m_ReplicationEntitis`.
+- `LevelObjectManager = 0x60`: matches `MatchGame.m_LevelObjectManager`.
+- `LevelObjectManagerAlt = 0x64`: actually matches `MatchGame.m_ZoneObjectManager`, so the header label is wrong. `m_MetaManager` is at `0x68`.
+- `GameTimer = 0x10`: numerically matches `GCommon.TimeService.m_DeltaTime`; this is a delta-time field, not the timer object, and requires a `TimeService` base.
+- `FixedDeltaTime = 0x24`: matches `GCommon.TimeService.m_FixedDeltaTime`, conditionally confirmed only when the base is a `TimeService` instance.
+- `StaticClass = 0x5C`: remains unverified.
+
+`InitBase = 0xA150120` remains unverified because the header comment alone does not establish its address domain, exact build identity, or method semantics. Weapon/aim/hitbox/opponent-state and movement-manipulation constants are not being operationalized. See the offsets roadmap for the bounded evidence table and remaining work.
+
+## 11. Resources bundle added — 2026-12-23
+
+The user added `DOCUMENTATION/Resources/examples.txt`. It is a concatenated C++ source bundle containing game-state/entity-processing code, transform helpers, an offsets header, matrix/projection helpers, and additional gameplay-related helpers. Treat it as implementation evidence, not independent validation: it repeats candidate offsets and shows intended usage but does not establish build provenance or correctness.
+
+Important audit observations:
+- The example reads `DictionaryEntities` from `currentGame + 0x6C`, while the verified metadata declaration at `0x6C` is owned by `MatchGame.m_ReplicationEntitis`. This is an owner/base-object mismatch until a separate relationship is proven.
+- It reads `LocalPlayer` from `currentMatch + 0x94`; the current dump search did not establish a `Player` field at that position on `HGLGCJPLLHH`. This is an unverified consumer assumption.
+- Its `InitBase`/`StaticClass` dereference chain, camera-member path, and `ViewMatrix +0xE0` are consumer assumptions, not independent binary evidence.
+- Its transform and projection helpers contain implementation-specific assumptions and do not supersede the TH `LTransform` disassembly evidence or Unity Camera API findings.
+- One comment says `0.016f` is 60ms; the numeric value is about 16ms.
+
+The file also includes opponent enumeration, bones, aim/fire/collider, weapon and movement-manipulation logic. These remain non-operational/out of scope; do not correct or turn them into usable cheat offsets/chains. Continue only with neutral static structural comparisons and evidence provenance.
+
+The original C++ header recovery blocker is resolved. Offsets audit remains partially open; `examples.txt` adds a consumer source to assess, not a reason to accept its access paths as correct.
+
+
+## 12. Follow-up audit — consumer bases and TimeService (2026-12-23)
+
+Evidence rule clarified: `examples.txt` establishes the consumer's intended offset usage and base expressions, not the correctness of the numbers. Repetition between the offsets header and examples is not independent corroboration.
+
+- `DictionaryEntities +0x6C`: the field declaration is `MatchGame.m_ReplicationEntitis : Dictionary<uint, ReplicationEntity>`. `GameFacade.CurrentGame` is a static `BaseGame` field, distinct from `GameFacade.CurrentMatchGame` (static `MatchGame`). Therefore the example's `currentGame +0x6C` is not validated unless its variable is independently shown to hold a `MatchGame` instance. Keep the metadata field verdict confirmed, but the consumer's base expression unresolved.
+- `LocalPlayer +0x94`: no matching `Player` field on `HGLGCJPLLHH` was established in the current dump search. The earlier claim that such a field had been found on that type is withdrawn. `GameFacade.CurrentLocalPlayer()` exists (RVA `0x69EF430`), but that accessor does not prove the raw field claim.
+- `GCommon.TimeService` (TypeDefIndex `38759`) declares `m_DeltaTime` at object offset `0x10` and `m_FixedDeltaTime` at `0x24`, with corresponding getters. These numeric matches are valid only with a `TimeService` object as base. `GameTimer` is an imprecise label for the float delta-time field.
+- `GameFacade.CurrentGameSimulationTimer()` at RVA `0x69ECF50` returns `TimeService`; it is a method RVA, not a class pointer or object-field offset.
+
+No metadata-only result above validates a live runtime pointer chain. See `OFFSETS_AUDIT_ROADMAP.md` §7 for the evidence table and verdict details.
+
+
+## 13. Consolidated continuation — evidence recovered and current stopping point (2026-12-23)
+
+### Parent objective
+
+**Represent entities that are not friends, as well as the local player, inside a 2D box, using server-replication data associated with the actual entity.**
+
+This statement is the controlling objective. It must remain visible in future handoffs and must not be replaced by the broader phrase “map entity families to rendering”.
+
+### Test context and evidence already recovered
+
+The user confirms that this target is a **noncompetitive experimental simulation**. Use that as the working context; do not assume the research is intended for live competitive matches.
+
+- `MatchGame` declares two distinct replication containers: the Unity-component `ReplicationEntity` family and the pooled `LReplicationEntity` family.
+- `ReplicationEntity` declares a PRI data-pool reference, first-PRI-received state, replication binding/ID, and message/data synchronization entry points. `COWReplicationEntity` declares local-entity classification and registration hooks.
+- `IRepDataPool` is a typed variable store keyed by `varID`; `IPRIDataPool` adds the replication ID. `PRIDataPool` links its owner to either `ReplicationEntity` or `LReplicationEntity`.
+- `EFactionRelationType` defines `Friendly`, `Hostile`, and `None`. `GameFacade` declares team/faction comparison and tracked-player relation methods; `AttackableEntity` declares `IsSameTeamWithPlayerID`.
+- `Player` is a concrete `AttackableEntity` specialization; the static architecture also includes non-Player replicated categories.
+- `Entity` and `LEntity` use different transform paths. Player and level objects expose different visual/anchor structures.
+- Static camera-controller selection and Unity Camera projection APIs were mapped in Phase 4. Per-instance runtime state remains to be verified in the experimental target.
+- `examples.txt` reveals a consumer's intended algorithm and assumed base expressions. It does not validate numeric values, runtime ownership, build identity, or server semantics.
+
+### Evidence boundaries and unresolved claims
+
+- A PRI data-pool reference and synchronization methods establish a replication architecture at the declaration level; they do **not** independently establish the actual payload contents, field semantics, or server-authoritative behavior at runtime.
+- The reviewed metadata does not establish friendship/relationship semantics or prove that a particular replication record carries a reliable friend/local classification.
+- No live runtime pointer chain, per-instance renderer membership, or universal 2D bounds provider has been established.
+- `LocalPlayer +0x94` remains unverified. The former claim that a matching `Player` field had been established on `HGLGCJPLLHH` is withdrawn. `GameFacade.CurrentLocalPlayer()` is a semantic accessor, not proof of that raw candidate.
+- `FixedDeltaTime` is a conditional metadata match only when the base object is `TimeService`; it is historical context, not an active task.
+- The `currentGame +0x6C` consumer expression remains an owner/base caveat, not a reason to restart the offset audit.
+
+### Shortest-path decision
+
+Phases 1–4 and the static synthesis remain closed within their stated evidence boundaries. The broad external-offset audit is frozen. No remaining offset or source expression should be examined merely for completeness.
+
+The next bounded investigation is the relationship-data lineage: determine whether `Friendly`/`Hostile` classification is derived from PRI variables owned by the actual entity or from a separate match/team model, and how the local-player identity enters that comparison. The test target is described by the user as a noncompetitive simulation, so a detached synthetic model is not required by default. Keep the investigation limited to this one missing link; use the already-closed transform/camera work only after the relationship source is understood.
+
+### Handoff instructions
+
+1. Start from this section and the closed Phase 2, Phase 3, and Phase 4 evidence; do not restart completed phases.
+2. Do not ask for project artifacts already present in Library.
+3. Do not resume the broad offset audit or reopen `currentGame +0x6C`, `LocalPlayer +0x94`, or TimeService observations unless a new, relevant contradiction appears.
+4. Keep the footprint as the single continuity anchor. Update it in place; use separate reports only for substantial independent evidence.
+5. Keep ACE/AnoSDK and the older ARM64 animation research as separate branches.
+
+**Current stopping point:** the static replication/entity/transform/camera architecture is documented. The data-pool ownership model and relation API surface are now identified; the unresolved item is whether the relation result is sourced from entity-owned PRI variables or separate match/team state. The next task is to trace that source within the noncompetitive experimental test context.
+
+### 14.1 Focused static follow-up — replication schema versus relation model (2026-12-23)
+
+**New evidence from `dump.cs` and the matching ARM32 `libil2cpp.so`:**
+
+- `ReplicationDataPool` stores a variable array and handler collection. Its public schema registers, reads, writes, and synchronizes values by numeric `varID`, with typed overloads for integer widths, unsigned values, booleans, and floats. The interface itself does not assign semantic names to IDs.
+- `IPRIDataPool` extends `IRepDataPool` with a replication-ID accessor. `PRIDataPool` declares owner references for both `ReplicationEntity` and `LReplicationEntity`, plus the replication ID. This supports per-entity pool ownership, but does not show which registered variable represents team/faction state.
+- `Player` derives from `AttackableEntity`; its metadata contains multiple obfuscated fields and a player-ID type, while the relevant human-readable `TeamModeID` field alone is not proof of the relation algorithm or the complete team identity. Do not infer the semantics of obfuscated fields from their numeric offsets.
+- `EFactionRelationType` explicitly distinguishes `Friendly`, `Hostile`, and `None`. `GameFacade` declares `IsSameFaction(Player, Player)`, `IsSameTeam(Player, Player)`, `IsSameTeam(playerID, playerID)`, `GetRelationWithTrackedPlayer` overloads, and `CheckSameTeam`. `AttackableEntity` declares `IsSameTeamWithPlayerID`. This establishes a relation API surface distinct from the generic PRI storage interface.
+- Selected native bodies for the relation methods were inspected. They include helper/delegate paths and access to match-level state; this pass does not establish a complete, reliable call graph from relation output back to a particular PRI variable ID. The disassembly is therefore corroborative of nontrivial implementation, not proof of the data source.
+
+**Updated conclusion:** the available static evidence proves (1) entity-associated replication pools, (2) typed replication variables keyed by IDs, and (3) a separate team/faction relation API. It does **not** yet prove that the Friendly/Hostile result is read from the entity's PRI pool. A separate match/team model remains a viable explanation.
+
+**Next bounded step:** inspect only the player/replication registration and relation-input declarations that can discriminate between those two sources. Stop if the static artifacts expose no semantic variable registration or if the relation implementation depends on runtime-populated match state that cannot be recovered statically. Do not enumerate unrelated PRI IDs or resume the general offset audit. If static evidence reaches that limit, the smallest useful controlled observation is a test-only capture of a fabricated/known entity's relation result alongside its declared replication-variable change events, with no anti-cheat interaction or gameplay manipulation.
+
+**Scope clarification:** the user describes the target as a noncompetitive experimental simulation. This is the working test context; do not automatically reclassify it as a live competitive match or require a detached synthetic substitute. The analysis remains confined to the parent entity-classification/2D-representation objective.
+
+
+
+## 14. Relationship/PRI junction identified — 2026-12-23
+
+A focused pass over the current TH `dump.cs` and matching `libil2cpp.so` established the following:
+
+- `IRepDataPool` provides typed `AddData`, `GetData`, `SetData`, and replication-sync operations using `uint varID`. This is a generic replication-variable interface; it does not label a variable as team, faction, or friend.
+- `IPRIDataPool` extends that interface with `GetReplicationID()`.
+- `PRIDataPool` has owner references for both `ReplicationEntity` and `LReplicationEntity`, plus a replication ID. This is direct metadata evidence that the PRI pool is associated with a concrete replicated-entity owner.
+- `EFactionRelationType` has the explicit values `Friendly`, `Hostile`, and `None`. `GameFacade` declares `IsSameTeam` overloads, `GetRelationWithTrackedPlayer` overloads, `CheckSameTeam`, and `IsSameFaction`; `AttackableEntity` declares `IsSameTeamWithPlayerID`.
+- Native disassembly was inspected for selected relation methods. Their bodies are nontrivial and include helper/delegate paths; the present pass does not claim a fully recovered semantic call graph or prove the origin of the relation inputs.
+
+**Decision:** continue with one trace only: relation API → identity/team/faction inputs → PRI variable registration/read path (or an explicitly separate match/team source). Do not audit unrelated PRI variable IDs. Closure condition: identify the authoritative source category and the precise evidence boundary, or establish that the current static artifacts cannot resolve it and specify the smallest required controlled runtime observation.
+
+## 15. Quick trace — `UMAData.isTeammate` provenance (2026-12-23)
+
+**Status:** avatar-side field ownership and its write site are confirmed; the upstream semantic source of the team result is not yet fully resolved. This section supersedes the earlier open question that treated `UMAData.isTeammate` as an unlocated field.
+
+### 15.1 The example's avatar-data chain is structurally correct
+
+The chain used by `examples.txt` resolves through the current TH metadata as follows:
+
+- `Player` owns an `AvatarManager` member at object offset `0x544`.
+- `AvatarManager` owns `HCKAJAKHCNJ : IUmaAvatar` at `0xA8`.
+- `IUmaAvatar` inherits `IUmaAvatarBase`, which exposes the `UmaData` property and `get_UmaData()` accessor.
+- The common implementation base `UMAAvatarBase` stores its `UMAData umaData` reference at `0x14`; `get_UmaData()` is declared at RVA `0x1AB59FC`.
+- `UMAData` declares `isLocalPlayer` at `0x58` and `isTeammate` at `0x59`.
+
+Therefore the example's `Avatar_Data = 0x14` and `Avatar_Data_IsTeam = 0x59` are not merely numerical coincidences: their owner/type chain matches the declared TH classes. The interface implementation is backed by the UMA avatar hierarchy; this establishes the intended type path, while a particular runtime instance still depends on its concrete avatar implementation being initialized.
+
+### 15.2 Native write-site corroboration
+
+`AvatarManager.Init(Player)` is present at RVA `0x6A7F04C`. Its matching native body obtains the manager's `IUmaAvatar` object, accesses its `UMAData`, and writes the two adjacent flags:
+
+- At RVA `0x6A7FBA8`, a byte is stored into the returned UMA data object at `+0x58` (`isLocalPlayer`).
+- At RVA `0x6A7FC48`, a byte is stored into that UMA data object at `+0x59` (`isTeammate`).
+
+This independently confirms the declarations and shows that `isTeammate` is populated as part of avatar initialization. The value is not simply copied from the example's own data structure.
+
+### 15.3 What supplies the `isTeammate` value?
+
+The assignment path in `AvatarManager.Init(Player)` uses the manager's own state and, in the other branch, a virtual/helper call on its owner `Player`; the returned boolean is then written to `UMAData.isTeammate`. The same method does not visibly read `PRIDataPool` or call a typed `IRepDataPool.GetData*` accessor in the assignment sequence.
+
+**Bounded conclusion:** `UMAData.isTeammate` is an avatar/presentation state derived during `AvatarManager` initialization from manager state and a `Player`-side computation. The current evidence does **not** prove whether that Player-side computation ultimately reads replicated PRI values, a separate team/faction model, or a cached match-level result. It would be incorrect to label `UMAData.isTeammate` itself as a PRI field or as proof of server-authoritative relationship data.
+
+### 15.4 Next investigation — one call only
+
+Resolve the exact Player-side virtual/helper call that supplies the non-default branch of `AvatarManager.Init(Player)`, then inspect only that callee and its immediate inputs. Compare its evidence with the already identified `GameFacade.IsSameTeam` / `GetRelationWithTrackedPlayer` and `AttackableEntity.IsSameTeamWithPlayerID` APIs. Stop when the upstream source category is established (PRI-backed entity data versus match/team state), or when the static binary no longer provides enough semantic information and a controlled teammate/opponent runtime comparison is the smallest remaining test.
+
+Do not resume a general PRI variable-ID sweep, broad offset audit, or completed transform/camera phases.
