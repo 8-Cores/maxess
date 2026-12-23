@@ -474,3 +474,67 @@ The assignment path in `AvatarManager.Init(Player)` uses the manager's own state
 Resolve the exact Player-side virtual/helper call that supplies the non-default branch of `AvatarManager.Init(Player)`, then inspect only that callee and its immediate inputs. Compare its evidence with the already identified `GameFacade.IsSameTeam` / `GetRelationWithTrackedPlayer` and `AttackableEntity.IsSameTeamWithPlayerID` APIs. Stop when the upstream source category is established (PRI-backed entity data versus match/team state), or when the static binary no longer provides enough semantic information and a controlled teammate/opponent runtime comparison is the smallest remaining test.
 
 Do not resume a general PRI variable-ID sweep, broad offset audit, or completed transform/camera phases.
+
+
+## 16. Example workflow review and hybrid architecture (2026-12-23)
+
+**Decision update:** treat `examples.txt` as a credible workflow blueprint for entity collection and spatial presentation, but not as independent proof that every pointer, owner expression, or semantic label is correct. The earlier focus on `UMAData.isTeammate` is narrowed: it is a useful cross-check, not the central architecture.
+
+### 16.1 What the example actually supplies
+
+The 1,039-line resource is a concatenated source bundle. Its relevant data-preparation path:
+- establishes a game/match context and a local-player/camera context;
+- reads a candidate entity dictionary and iterates candidate entity records;
+- validates avatar availability and presentation/state flags;
+- gathers skeletal world-space anchors (notably head/hip/root), applies basic plausibility checks, and caches per-entity observations;
+- exposes World-to-Screen helper wrappers.
+
+**Important boundary:** the inspected bundle contains no `AddRect`, `Draw`, or box-rendering call. It supplies much of the preparation/projection side, not a complete end-to-end 2D-box renderer.
+
+### 16.2 Workflow strengths worth preserving
+
+- The separation between context acquisition, entity collection, per-entity validation, spatial sampling, caching, and projection is a sound architectural decomposition.
+- The sample's avatar chain for `UMAData.isTeammate` is structurally corroborated by TH metadata, and `AvatarManager.Init(Player)` has native writes to `UMAData.isLocalPlayer` / `isTeammate`.
+- Head/hip-style spatial anchors are conceptually independent from team classification; the spatial representation path need not own the relationship semantics.
+- The sample makes entity freshness and invalid-record cleanup explicit, which is important for a continuously updated presentation layer.
+
+### 16.3 Boundaries and assumptions that remain
+
+- The sample's `InitBase`, `StaticClass`, `LocalPlayer + 0x94`, `MatchStatus + 0x8C`, camera chain, and dictionary consumer base are not all independently validated. In particular, `m_ReplicationEntitis` / `m_LReplicationEntitis` are fields of `MatchGame`; a consumer expression must be tied to the correct runtime owner, not inferred from a variable name.
+- The sample consumes one candidate dictionary path; the TH metadata exposes two distinct entity families (`ReplicationEntity` and `LReplicationEntity`). Do not silently collapse them into one population.
+- `isTeammate` is avatar/presentation state. Its upstream Player-side computation is not yet proven to be PRI-backed or server-authoritative.
+- Skeletal/transform data is a spatial adapter, not a substitute for entity identity or replication provenance.
+- The example's World-to-Screen wrappers do not validate its camera source or matrix layout, and the bundle itself does not show the final box geometry/draw call.
+- The sample contains unrelated aim, weapon, movement, and gameplay-manipulation material. Those branches are not part of the parent objective and remain excluded.
+
+### 16.4 Hybrid architecture to guide the next investigation
+
+Use the replication/entity layer as the identity and lifecycle spine; use Player/avatar/transform components as spatial adapters; use the established relation API surface as the semantic classification junction; and keep projection/rendering as a separate presentation stage.
+
+Conceptual flow:
+
+```text
+MatchGame / match context
+  ├─ replicated entity families
+  │    └─ resolve actual entity owner and entity kind
+  │         ├─ entity-owned PRI data (identity / replicated state; exact relation payload unresolved)
+  │         ├─ relation API (Friendly / Hostile / None; upstream source unresolved)
+  │         └─ Player / avatar spatial representation (world-space anchors)
+  ├─ local-player semantic path + local-entity registration/cross-check
+  └─ active Unity camera / projection path
+             ↓
+      normalized presentation record
+             ↓
+      independent 2D presentation layer
+```
+
+The two replicated entity families must remain distinguishable until evidence justifies normalization. `UMAData.isTeammate` and `isLocalPlayer` may be retained as corroborating presentation flags, not assumed to be the authoritative source.
+
+### 16.5 Revised next step
+
+Prioritize the bridge that the example assumes but does not prove: whether an entity encountered through the MatchGame replication container resolves to the concrete `Player` / `AttackableEntity` instance and its owner-linked PRI data. In parallel, establish where the relation API obtains its identity/team inputs. Revisit the exact `AvatarManager.Init(Player)` helper only as a corroborating branch if it helps discriminate these sources.
+
+Stop once the entity identity ↔ replication ownership ↔ relation input link is classified, or the static evidence reaches a runtime-only boundary. Do not reopen Phases 1–4, audit unrelated offsets, or inspect aim/weapon/movement branches.
+```
+
+**Interpretive status:** this is a hybrid research map, not a declaration that the example's runtime pointer chain has been validated. Preserve confidence labels and use controlled noncompetitive test observations only where static evidence cannot decide.
