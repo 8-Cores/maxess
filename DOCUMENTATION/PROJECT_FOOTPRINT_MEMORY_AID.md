@@ -774,3 +774,54 @@ The static/native answer is now resolved:
 - **Dynamic-team modes:** may derive the byte from GNFCCFLANDF's full-PlayerID-to-byte map rather than directly from the PlayerID byte at +0x8.
 
 What cannot be settled statically is the active concrete MatchGame subclass, the live value of EnableDynamicTeamID, and whether the IFix patch IDs listed above are populated in the experimental runtime. The smallest remaining runtime observation is one known same-team pair and one known different-team pair, recording the active MatchGame type, the setting value, the two resulting key bytes, the MatchTeam lookup results, and IsPatched for the relevant IDs. No general PRI-ID sweep or unrelated offset audit is needed.
+
+
+## 20. Runtime test delivery standard and Phase 20A probe (2026-12-24)
+
+### 20.1 Mandatory copy/paste test format
+
+Every new runtime test must be delivered as one complete Termux shell block in the established form:
+
+1. `cat > "$HOME/<test_name>.c" <<'EOF'`
+2. Complete self-contained C source.
+3. `clang -O2 -Wall -Wextra "$HOME/<test_name>.c" -o "$HOME/<test_name>"`
+4. `su -c "$HOME/<test_name>"`
+
+No detached fragments, manual edits, or unstated prerequisites. Keep the source, compile command, and execution command in the same block. Use a unique descriptive test name and structured output with explicit pass/fail labels and return codes.
+
+### 20.2 Test engineering rules
+
+- Confirm package, ELF class, machine, module build identity, and target ABI from current project evidence before choosing RVAs or ELF structures.
+- The current project target is `com.dts.freefireth`, with ARMv7 ELF32 `libil2cpp.so`. Do not reuse `com.dts.freefiremax`, ELF64, or AArch64 assumptions from unrelated examples.
+- Reuse `/dev/phmeop`, `OP_READ_MEM=0x801`, and `OP_MODULE_MAPS=0x804` only as the currently documented driver interface; fail explicitly if the device/ioctl ABI is unavailable. Do not silently substitute another memory-reading mechanism.
+- Validate the process and module mappings, derive load bias from ELF32 PT_LOAD segments and matching file offsets, and check each requested RVA is mapped before reading.
+- Read-only by default. No writes, patches, hooks, or state mutation unless a separate test explicitly requires and justifies them.
+- Every test must state its exact evidence boundary: what it proves, what it cannot prove, and what runtime inputs are still missing.
+- Never invent an object pointer, singleton address, static-field address, runtime setting value, or IFix activation state from a metadata offset alone.
+- Keep reusable test protocol and results in this footprint under DOCUMENTATION; do not create reports or source files in the repository root.
+
+### 20.3 Phase 20A — relationship code fingerprint probe
+
+The first copy/paste probe is a read-only live-module fingerprint collector. It targets `com.dts.freefireth`, validates `libil2cpp.so` as ELF32/ARM, derives its load bias from live module maps and PT_LOAD entries, and dumps the first 24 bytes at the verified native RVAs for:
+- `GameFacade.IsSameTeam(Player, Player)` — `0x69F014C`
+- `GameFacade.IsSameTeam(PlayerID, PlayerID)` — `0x69F3254`
+- `MatchGame.IsSameTeam(Player, Player)` — `0x6BD123C`
+- `MatchGame.IsSameTeam(PlayerID, PlayerID)` — `0x6BD142C`
+- `HMGPJFPFGNN.HGJLEHELHNL()` — `0x78D27A0`
+- `GNFCCFLANDF.OKKGOFFDDKH(PlayerID)` — `0x75AC5CC`
+- `HGLGCJPLLHH.FJIFIJBBABC(PlayerID)` — `0x6B36DC8`
+- `WrappersManagerImpl.IsPatched(int)` — `0x883B5F8`
+- `WrappersManagerImpl.GetPatch(int)` — `0x883B6C8`
+
+This confirms that the expected code locations exist in the live loaded module and provides bytes for comparison with the matching ELF/disassembly. It can reveal a build mismatch or unexpected code mutation. **It does not report whether a patch ID is active, does not invoke IsPatched(), and does not read EnableDynamicTeamID or live player/team objects.** Those require a separately proven route to the relevant runtime state (e.g. a validated IL2CPP object/static-field resolution or a legitimate in-process diagnostic path). Do not present this fingerprint probe as completion of Phase 20 runtime validation.
+
+### 20.4 Phase 20A acceptance criteria
+
+Accept the probe only if:
+- the process package resolves to `com.dts.freefireth`;
+- `libil2cpp.so` is found and its ELF identity is ELF32/EM_ARM;
+- all usable PT_LOAD mapping candidates agree on one load bias;
+- each listed RVA resolves into a live module mapping and returns readable bytes;
+- the output includes PID, module map, load bias, and per-method RVA/VA/bytes.
+
+Any failure is a diagnostic result, not permission to guess another offset. After a successful capture, compare the byte fingerprints against the exact matching ELF build before designing a second test for IFix activation or the dynamic-team setting.
