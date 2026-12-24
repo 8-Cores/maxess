@@ -2038,3 +2038,47 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession**
 - This phase supersedes the earlier assumption that the post-death failure indicated a broken MatchGame chain.
 - It refines Phase 21Z's next step: the local Player pointer may be NULL after local death, while the MatchGame replication dictionary remains accessible; runtime validation of per-player death bytes must proceed without requiring the local pointer.
+
+## 21.28 Phase 21AB — Post-death registry enumeration and correlated team/death snapshot
+
+**Test**
+- Read-only runtime test: `post_death_registry_probe`.
+- Target: `com.dts.freefireth`, ARM32 ELF32; PID `27293`; module base `0x9114F000`.
+- The test deliberately does not require `m_Match + 0x94` (local Player pointer) to be non-NULL.
+- Traversal succeeded: GameFacade GOT → TypeInfo cell → GameFacade class/static fields → CurrentMatchGame → m_Match → m_ReplicationEntitis.
+- Runtime values:
+  - `CurrentMatchGame = 0x82F37550`
+  - `m_Match = 0x81688800`
+  - `m_ReplicationEntitis = 0x82A9ACC0`
+  - `m_Match + 0x94 = 0x00000000` (read exact; NULL)
+  - Dictionary count 60; entries array length 89; 83 active entries visited.
+- Eight `PlayerNetwork` objects were found. Class reads, death-byte reads, and team-flag reads all succeeded exactly: 0 class-read failures, 8/8 death reads, 8/8 team reads.
+- Team flag values: 4 TRUE and 4 FALSE, consistent with the user's stated 4v4 match.
+- Per-object observations (addresses are snapshot-specific; do not treat them as stable identities):
+  - TRUE/team: `0x60E83000` death 0; `0x5BC6A000` death 1; `0x60ACB000` death 0; `0x60BC4000` death 1.
+  - FALSE/team: `0x60DA9000` death 0; `0x608DE000` death 0; `0x60B4F000` death 0; `0x5FF3F000` death 0.
+- User's exact same-snapshot observation: local player and one friend are dead; all enemies are alive.
+
+**Interpretation**
+- The two `DEATH_RAW=1` records both have `TEAM_FLAG=TRUE`; all four `TEAM_FLAG=FALSE` records have `DEATH_RAW=0`. This is consistent with the user's report: the two dead entities are the local player and the dead friend, while all four enemies are alive.
+- This is a strong same-snapshot correlation and materially supports `Player + 0x50` as the runtime death flag. However, the local pointer is NULL in this capture, so the test cannot yet distinguish which of the two TRUE/dead records is the local player. Do not claim the local-vs-friend assignment is individually proven.
+- The output establishes that the registry remains enumerable after local pointer NULL and that all eight PlayerNetwork records can still be read.
+- Structural/native identification from Phase 21Z remains: `Player` inherits `AttackableEntity`; `AttackableEntity.IsDead` backing byte is at `+0x50`; getter fallback uses LDRB and setter fallback uses STRB at that offset. IFix replacement-path runtime status remains unmeasured.
+- `UMAData.isTeammate` at `+0x59` continues to yield the expected 4/4 split in this snapshot. Team classification remains closed.
+
+**What is established vs. pending**
+- Established: post-death GameFacade/MatchGame/dictionary traversal works with local pointer NULL.
+- Established: 8/8 PlayerNetwork records found and their `+0x50` bytes read exactly.
+- Strongly corroborated: death-byte pattern matches the user's same-snapshot report (two dead teammates, four living enemies).
+- Not yet established: which TRUE/dead record is the local player; whether `UMAData.isLocalPlayer` at `+0x58` remains set on the local player's avatar after death; whether IFix patches alter the getter/setter path at runtime.
+- Do not infer that a zero local pointer means the local Player object is absent from the replication dictionary.
+
+**Next bounded step**
+1. Extend the existing read-only registry probe to read `UMAData.isLocalPlayer` at `UMAData + 0x58` for each PlayerNetwork, alongside the already-read `isTeammate` byte at `+0x59` and death byte at `Player + 0x50`.
+2. In a snapshot after local death, check whether exactly one of the two TRUE/dead records has `isLocalPlayer=1`. Do not use this flag as an assumption; measure it.
+3. If the flag is cleared after death, capture a paired before/after-local-death sequence with the same read-only probe to determine whether it persists, clears, or changes during lifecycle transition.
+4. Stop after this bounded validation. Do not reopen team relation analysis, scan unrelated offsets, or disassemble more methods unless this test produces a specific contradiction.
+
+**Supersession**
+- This phase updates the earlier Phase 21AA next step: post-death dictionary enumeration and per-player reads have now succeeded. The remaining focused task is identifying the local record through the independent `isLocalPlayer` flag at `UMAData + 0x58`.
+
