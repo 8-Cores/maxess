@@ -1981,3 +1981,60 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession**
 - This phase supersedes the previous status of `Player+0x50` as an unverified semantic candidate. Its metadata identity and native fallback behavior are now confirmed.
 - Only its observed runtime value transition and the active IFix behavior remain to be tested.
+
+
+### 21.27 Phase 21AA — Local-player pointer clears after local death; MatchGame and replication dictionary remain readable (2026-12-24)
+
+**Capture provenance**
+- User-provided outputs from repeated read-only executions of `player_death_flag_probe` and `match_chain_diagnostic`; target `com.dts.freefireth`, ARM32/ELF32; PID `27293`; module base `0x9114F000`.
+- The current match size is **4v4 (eight players)**, explicitly corrected by the user. Earlier hard-coded output text `EXPECTED_MATCH_CONTEXT,2V2` is stale test labeling and must not be treated as detected match size.
+- All reported diagnostic reads completed through the established read-only `/dev/phmeop` path. No target methods were invoked and no target memory was modified.
+
+**Successful player-registry capture**
+- `CurrentMatchGame = 0x82F37550`; `m_Match = 0x81688800`; `m_ReplicationEntitis = 0x84BFF7B0`.
+- Dictionary entries array `0x6AD9F540`; count 27; freeCount 0; 27 active entries visited.
+- Eight `PlayerNetwork` objects were confirmed.
+- Avatar-derived `UMAData.isTeammate` produced four FALSE and four TRUE values; the local Player pointer was among TRUE. This is consistent with the user's 4v4 context. Team classification remains closed/resolved for the current project and is not reopened by this phase.
+- The capture printed `Player+0x50` raw bytes of 0 for some entities and 1 for others (candidate 2 and candidate 5 were 1). The user's contemporaneous description of that observation as “everyone alive” conflicts with those raw values. Preserve this discrepancy; do not retroactively reinterpret the bytes or claim that this particular capture proves an alive/dead mapping.
+
+**Match-chain diagnostic — after local death**
+- GOT slot/value, GameFacade class, static_fields, and `CurrentMatchGame` all read successfully:
+  - GOT slot `0x9B29F120`; GOT value / expected TypeInfo cell `0x9B536334`.
+  - GameFacade class `0xCA1B83A0`; static_fields `0xC0433990`.
+  - `CurrentMatchGame = 0x82F37550`.
+- All four MatchGame pointer fields read exactly and were pointer-valid:
+  - `m_Match` at `0x82F375A0` → `0x81688800`.
+  - `m_GameModeSetting` at `0x82F375A4` → `0x5B869000`.
+  - `m_ReplicationEntitis` at `0x82F375BC` → `0x82A9ACC0`.
+  - `m_LReplicationEntitis` at `0x82F375C0` → `0x82A9AC30`.
+- The read at `m_Match + 0x94` completed exactly, but returned `0x00000000`; local-player pointer validity = NO.
+- User reports that this snapshot was after their local death, with one friend and one enemy also dead. The diagnostic itself did not enumerate per-player death bytes in this run; those deaths are user-observed context, not values measured by this diagnostic.
+
+**Match-chain diagnostic — comparison snapshot**
+- The same GOT, GameFacade class, static_fields, CurrentMatchGame, Match object, GameModeSetting, and both replication-dictionary pointers were read successfully.
+- The local-player field at `m_Match + 0x94` read exactly as `0x5BC6A000`, pointer-valid = YES.
+- User reports that in this comparison observation two enemies were dead while the user's side was alive. Again, the diagnostic only establishes the local-pointer state; it does not itself measure those other players' death bytes.
+
+**Interpretation**
+- **Confirmed runtime behavior across the two diagnostic snapshots:** the `GameFacade → CurrentMatchGame → m_Match` chain remains readable, and the same `m_Match` address `0x81688800` is present in both captures.
+- The MatchGame replication dictionaries also remain readable and pointer-valid after the local-player field becomes zero.
+- The observed break is specifically `m_Match + 0x94`: it contains a valid local Player pointer in the comparison snapshot and NULL in the post-local-death snapshot.
+- Therefore the previous `MATCH_CHAIN_FAILED` was caused by assuming that the local-player pointer must remain non-null. It is **not** evidence that CurrentMatchGame, MatchGame, or the replication dictionary disappeared.
+- This establishes that the registry path remains available at the pointer level after local death. It does not yet prove that every dictionary entry remains a valid/current PlayerNetwork object after death, nor that all death bytes can be read in that state.
+- The runtime samples do not establish whether the null local pointer is caused by death handling specifically, a lifecycle transition, or another state transition correlated with the user's death. The user's paired observations strongly motivate the death-lifecycle interpretation, but the precise cause is not proven by these two snapshots alone.
+
+**Important corrections**
+- Match size is 4v4, not 2v2. Any old `EXPECTED_MATCH_CONTEXT,2V2` line in test output is merely stale hard-coded text.
+- Do not use `m_Match + 0x94` as a required gate for reading the replication dictionary.
+- Do not reopen team classification.
+- `Player + 0x50` remains structurally and natively identified as the inherited `AttackableEntity.IsDead` backing byte (Phase 21Z), but runtime transition evidence is still incomplete because the successful registry snapshot contains a mismatch between two raw 1 values and the user's “everyone alive” description.
+
+**Next bounded step**
+1. Reuse the already validated MatchGame chain and read `m_ReplicationEntitis` independently of the local-player pointer; permit `m_Match + 0x94 == NULL`.
+2. In one snapshot, enumerate active dictionary entries, validate each object's runtime class as `PlayerNetwork`, and read its `Player + 0x50` byte with per-read status. Retain the last known local pointer from a pre-death snapshot only for comparison; do not require it to be currently present.
+3. Compare those raw values with the user's observed 4v4 alive/dead state from the exact same capture moment. Keep the capture read-only.
+4. If a `MATCH_CHAIN_FAILED` occurs, report the exact failing field/read rather than collapsing it into a generic chain error.
+
+**Supersession**
+- This phase supersedes the earlier assumption that the post-death failure indicated a broken MatchGame chain.
+- It refines Phase 21Z's next step: the local Player pointer may be NULL after local death, while the MatchGame replication dictionary remains accessible; runtime validation of per-player death bytes must proceed without requiring the local pointer.
