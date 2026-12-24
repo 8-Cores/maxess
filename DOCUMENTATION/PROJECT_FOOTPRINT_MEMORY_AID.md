@@ -1505,3 +1505,28 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Stop after a few representative PlayerNetwork entries; if the offset matches the class contract, proceed to the smallest safe friend/foe relation validation. Defer alive/dead decoding.
 
 **Supersession:** Phase 21M's instruction to inspect the getter before testing a Player field offset is completed by this phase. The earlier PlayerID-source uncertainty is superseded for the local Player object in this runtime snapshot.
+
+
+### 21.16 Phase 21P — PlayerNetwork PlayerID sampling validates inherited field and exposes team-key grouping (2026-12-24)
+
+**User-supplied runtime output from `player_network_id_sample`:**
+- Target module base `0x91148000`; CurrentMatchGame `0x83279000`; match object `0x6D0B5800`; local Player `0x5D4B5000`.
+- Replication dictionary `0x8383DC90`; Entries array `0x5B675800`; count 54, freeCount 19, capacity 89.
+- 30 active entries were visited before collecting three exact `COW.GamePlay.PlayerNetwork` objects.
+- Local PlayerID at `Player + 0x2E8` was read exactly (24 bytes); byte +0x08 = `0x01`.
+
+**Three type-validated PlayerNetwork samples:**
+1. Entry index 27, replication key `0x1C`, object `0x69507000`: exact class `COW.GamePlay.PlayerNetwork`; PlayerID at object +`0x2E8` read exactly; byte +0x08 = `0x01`; full 24-byte PlayerID differs from local.
+2. Entry index 28, replication key `0x1E`, object `0x6950A000`: exact class `COW.GamePlay.PlayerNetwork`; PlayerID read exactly; byte +0x08 = `0x02`; full ID differs from local.
+3. Entry index 29, replication key `0x1F`, object `0x69609000`: exact class `COW.GamePlay.PlayerNetwork`; PlayerID read exactly; byte +0x08 = `0x01`; full ID differs from local.
+
+- Both samples 1 and 3 share the local raw team-key byte `0x01`; sample 2 differs (`0x02`). This is consistent with the previously established ordinary-mode team-key helper behavior when `EnableDynamicTeamID=0`.
+- The sample confirms the candidate inherited PlayerID field offset `+0x2E8` works on these three PlayerNetwork instances. It does not establish that every registry PlayerNetwork has valid/live identity data under every state.
+- Replication keys and Entry indices are recorded only as object locators; they are not team identifiers.
+
+**Interpretation boundary:**
+- These byte matches are a strong ordinary-team grouping signal, but final Friendly/Hostile labels are withheld until the active `GameFacade.IsSameTeam` branch is confirmed not to be using the separate faction/UGC-Infection relation path in this session.
+- No `IsSameTeam` method was invoked. No friend/foe result, alive/dead state, or position was inferred.
+- No target memory was modified.
+
+**Next bounded step:** resolve only the active relation-mode branch for this match (ordinary team versus faction mode), using the already validated GameModeSetting/match context and existing metadata/native evidence. If ordinary team mode is confirmed, the current snapshot's raw byte equality supports Friendly for samples 1 and 3 and non-Friendly for sample 2; do not expand the registry scan. If faction mode is active, stop using raw byte +0x08 as the classifier and follow PRI faction ID varID 34 instead.
