@@ -1592,3 +1592,46 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 
 **Supersession:**
 - Phase 21Q's statement that the equivalence between `IsTeammateOfSameFaction` and `IsUGCInfectionMode` remained unproven is superseded by this direct native branch proof.
+
+
+### 21.19 Phase 21S — UGC predicate helper re-disassembled; ordinary relation branch selected (2026-12-24)
+
+**Binary identity and method-level re-disassembly:**
+- Re-opened the Library artifact `/FREEFIRE PROJECT/com.dts.freefireth/libil2cpp.so` (173,727,088 bytes), ELF32 little-endian ARM.
+- Its recorded Build ID is `6cc3f7107c35930334b4337ea37bb0760d1dfb37`; SHA-256 `abcbda0b2c3ce1f366f59e4df631472507945ca42730131d7e8b00c7b04e3d8b`.
+- Re-disassembled directly from the binary using ARMv7 decoding, not from the previous handwritten byte interpretation:
+  - `GameFacade.IsUGCInfectionMode()`: RVA `0x06A065FC`.
+  - Called helper: RVA `0x069E7DC8`.
+- The helper's native fallback at RVA `0x069E7DC8` performs:
+  1. IFix check with Method ID `0x119` = 281.
+  2. On the unpatched native fallback, obtains a class pointer through a PC-relative literal/GOT load.
+  3. Reads the class initialization guard at class + `0x74`; calls the class-initialization helper only if required.
+  4. Reads `Il2CppClass.static_fields` at class + `0x5C`.
+  5. Returns the 32-bit value at `static_fields + 0xA4`.
+- **Correct GOT calculation:** the literal used by the fallback is at helper RVA `0x069E7E68`, value `0x037682E0`; the following `LDR [PC, R4]` uses PC `0x069E7E40`. Their sum is GOT-slot RVA `0x0A150120`, runtime address `0x9B298120` for base `0x91148000`. This is the already validated GameFacade GOT slot and TypeInfo cell `0x9B52F334`, resolving to runtime class `COW.GameFacade`.
+- **Correction to the failed Phase 21S preliminary probe:** it used `base + 0x0A1500A8`, an incorrect GOT RVA (0x78 too low). The resulting `0x85D832D0` was not evidence of a different owner class. The correct slot is `base + 0x0A150120`. The earlier `GameFacade.static_fields + 0xA4` read was not a coincidence; it was the correct field read, but the ownership trace had been miscalculated in the subsequent probe.
+- Therefore the helper returns `GameFacade.static_fields + 0xA4`, not a field on an unidentified class.
+
+**Caller predicate — exact native semantics:**
+- In `GameFacade.IsUGCInfectionMode()` at RVA `0x06A065FC`, native fallback checks IFix Method ID `0x159` = 345.
+- With IFix slot 345 = 0 (Phase 21Q), fallback calls helper RVA `0x069E7DC8`.
+- Immediately after the call, the caller executes:
+  - `SUB r0, r0, #58`
+  - `CLZ r0, r0`
+  - `LSR r0, r0, #5`
+- This sequence returns 1 exactly when the helper's 32-bit return value equals decimal 58 (`0x3A)); otherwise it returns 0. It is an equality predicate, not a nonzero test or bitmask test.
+- The runtime probe read `GameFacade.static_fields = 0xC0426990` and `static_fields + 0xA4 = 0x0000000F` (decimal 15), exact 4-byte read.
+- IFix Method ID 281 was also confirmed unpatched (slot `0x85D99474` = 0) in that capture; manager guard = 1 and wrapper-array length = 148776.
+- Since 15 != 58, the unpatched native `IsUGCInfectionMode()` fallback evaluates to **false (0)** in this runtime capture.
+- This resolves the relation gate for that capture: `IsSameTeam(Player,Player)` follows the ordinary `MatchGame.IsSameTeam` / PlayerID-derived team-key branch, not the PRI faction-ID branch.
+
+**Evidence boundaries and impact on the parent objective:**
+- The UGC result is a runtime snapshot, not a permanent mode invariant. Re-read after a match or mode transition.
+- Phase 21N recorded `EnableDynamicTeamID = 0` in its own runtime capture. Phase 21P recorded local PlayerID byte +0x08 = `0x01` and three typed PlayerNetwork samples with bytes `0x01`, `0x02`, `0x01`. These earlier samples are strong same-team grouping evidence, but their MatchGame pointers differ from some later captures; do not silently combine them as one atomic snapshot.
+- If the ordinary branch and `EnableDynamicTeamID=0` are both reconfirmed in the same current-match capture, the ordinary helper uses raw PlayerID byte +0x08: equality with local byte means same-team; inequality means not same-team. A false IsSameTeam result does not, by itself, distinguish Hostile from None/other relation states.
+- Do not infer alive/dead from team-key data. No target method was invoked and no target memory was modified in this phase.
+
+**Next bounded step:**
+- Take one compact read-only same-snapshot capture of the active CurrentMatchGame, its GameModeSetting and `EnableDynamicTeamID`, the local PlayerID, and only a few already type-validated PlayerNetwork registry entries' PlayerIDs.
+- Record the UGC static predicate value and IFix state in that same capture (or explicitly preserve the already proven native semantics while checking the current static field).
+- Classify only same-team versus not-same-team. Do not call the latter Hostile until relation semantics establish it; then proceed to the alive/dead discriminator for non-friends. Do not broaden into registry-wide scanning.
