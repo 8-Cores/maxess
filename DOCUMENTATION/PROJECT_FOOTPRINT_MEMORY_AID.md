@@ -1132,3 +1132,53 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 
 
 **Continuity correction to §21.3:** its “Next bounded runtime test” and pending-runtime wording are historical and are superseded by the successful Phase 21D captures above. The correct runtime GOT slot is `0x9B298120` (base `0x91148000` + RVA `0x0A150120`), not `0x9B299120`. The correct GOT target is `0x9B52F334`. The runtime GameFacade identity, static_fields pointer, CurrentMatchGame pointer, and both registry object pointers are now confirmed as recorded in §21.4. Do not repeat the earlier incorrect address arithmetic.
+
+
+### 21.5 Phase 21E — runtime Dictionary backing arrays validated (2026-12-24)
+
+**Runtime capture — `replication_dictionary_storage_probe` (user-supplied):**
+- Target chain revalidated in the same capture:
+  - module base `0x91148000`;
+  - GOT slot `0x9B298120` → `0x9B52F334`;
+  - GameFacade class `0xE8701F80`;
+  - static_fields `0xC0426990`;
+  - CurrentMatchGame `0x83829000`;
+  - replication dictionary `0x8667A3F0`;
+  - local replication dictionary `0x8667A3C0`.
+- Both dictionary runtime classes resolved as `System.Collections.Generic.Dictionary`2` (class pointers `0x7C744660` and `0x7C7448A0`, respectively).
+- The replication dictionary fields match the current `dump.cs` declaration order:
+  - +0x00 klass = `0x7C744660`
+  - +0x04 monitor = 0
+  - +0x08 _buckets = `0x6D183930`
+  - +0x0C _entries = `0x6C060A80`
+  - +0x10 _count = 33
+  - +0x14 _freeList = 31
+  - +0x18 _freeCount = 4
+  - +0x1C _version = 95
+  - +0x20 comparer = 0
+  - +0x24 keys = 0
+  - +0x28 values = 0
+  - +0x2C syncRoot = 0
+- The `_buckets` array at `0x6D183930` resolved as `System.Int32[]`, length 37, bounds pointer 0.
+- The `_entries` array at `0x6C060A80` resolved as `Entry[]`, length 37, bounds pointer 0. Its element type's namespace/name details were not fully resolved in this probe; do not infer its exact closed generic arguments from the short name alone.
+- Array capacities agree: buckets length = entries length = 37; _count=33 does not exceed capacity.
+- Dictionary free-list semantics: _freeCount=4 means four entry slots are on the free list; therefore active key/value pairs at this capture are 33 - 4 = 29. _freeList=31 is the free-list head index, not the number of free slots. _version=95 is the mutation version counter, not an entity count.
+- The local replication dictionary class is valid, but its buckets and entries pointers are null and _count, _freeList, _freeCount, and _version are all zero. This proves it has no allocated backing arrays or entries in this capture; whether that reflects a lazily initialized empty dictionary or a lifecycle state is not determined here.
+- The probe was read-only and explicitly did not read any Entry values.
+
+**Correction to Phase 21D interpretation:**
+- The earlier 96-byte reads overlapped: the dictionary objects are `0x30` bytes apart, and each read spanned `0x60` bytes. Therefore the apparent repeated substructure beginning at local dictionary +0x30 was simply the first 48 bytes of the replication dictionary, not evidence of shared backing storage or an embedded nested dictionary.
+- Withdraw the Phase 21D hypothesis that the repeated values imply shared backing storage/internal map structure. The independent 48-byte object headers and their field interpretations are now resolved by Phase 21E.
+- The earlier Phase 21D raw values remain valid as bytes read; only the inferred relationship from the overlapping ranges is withdrawn.
+
+**What is now established:**
+- The runtime Dictionary object field layout is validated against the dump declaration and concrete array runtime classes for the replication registry.
+- Both backing arrays are valid managed arrays with matching capacity 37.
+- The replication registry has 29 active entries at this snapshot, not 33 players. It is still typed as a heterogeneous `Dictionary<uint, ReplicationEntity>`; active entries are not yet classified by concrete value type.
+- The local-replication dictionary is zero-storage/empty at this capture.
+- No entry stride, Entry field offsets, concrete value types, Player objects, team relation, or alive/dead state has yet been runtime-validated.
+
+**Next bounded investigation:**
+- Resolve the exact runtime generic Entry element layout for this closed dictionary instantiation using the target's IL2CPP metadata/class data and native implementation. Do not assume a 16-byte Entry stride or a value offset from generic source declarations alone.
+- Only after the stride and field positions are independently established should a tightly bounded sample of a few active Entry slots be examined for key/value shape and concrete runtime class identity. Do not enumerate the full 37-slot array at this stage.
+- Preserve the parent objective and the strict distinction between active dictionary entries, actual Player instances, friendly/non-friendly classification, and alive/dead state.
