@@ -893,3 +893,40 @@ The reviewed source defines `OP_MODULE_BASE=0x803`; it does not define `OP_MODUL
 **Phase 20C status:** accepted for the six selected IDs. Do not enumerate the rest of the 148,776 slots.
 
 **Next parent-objective step — Phase 21:** return to the runtime classification input. The ordinary MatchGame fallback is now supported as unpatched for the two MatchGame comparison IDs and the shared key helper in this snapshot. The next smallest useful test is to resolve the active `GameFacade.CurrentMatchGame` instance and its `m_GameModeSetting` field (MatchGame object offset `+0x54`), then inspect `EnableDynamicTeamID` at the already-established setting offset `+0xAAD`, with all pointer dereferences and the final byte read reported separately. Before runtime testing, derive and verify the TH ARM32 GameFacade class/static-fields route from the existing matching `dump.cs` and native binary; do not reuse historical Max ARM64 class-cell RVAs or static-field layouts. If that static route is not already established, perform only that focused static derivation first. The result determines whether the next team-key observation should expect raw PlayerID byte `+0x8` or the dynamic `GNFCCFLANDF` map lookup. No player enumeration or spatial/box work should precede resolving this branch.
+
+
+### 20.6 Phase 20C — IFix wrapper-array runtime snapshot (2026-12-24)
+
+**User-supplied runtime capture:** `ifix_wrapper_slots_probe`, target PID `32004`, `libil2cpp.so` module base `0x91148000`.
+
+The driver-backed manager chain was readable end-to-end:
+- static slot `0x9b354f34` → manager pointer `0x9b52ff04`;
+- manager object `0xc9b6d460`;
+- manager guard at `+0x74` = `1`;
+- manager field at `+0x5C` = `0xc9e58df8`;
+- dereferenced wrapper-array candidate = `0x85d99000`.
+
+The candidate array header was read successfully (16 bytes):
+- `+0x00` = `0xc9b76498` (klass pointer candidate);
+- `+0x04` = `0` (monitor);
+- `+0x08` = `0` (bounds pointer);
+- `+0x0C` = `148776` (max length).
+The length matched on two immediate reads. The header is consistent with a managed array layout, and the six inspected indices are within bounds.
+
+**Six relevant wrapper slots:** every read returned exactly 4 bytes and every slot contained null:
+- GameFacade.IsSameTeam(Player,Player), ID `0xBBB` (3003): `0`.
+- GameFacade.IsSameTeam(PlayerID,PlayerID), ID `0x172` (370): `0`.
+- MatchGame.IsSameTeam(Player,Player), ID `0xBBA` (3002): `0`.
+- MatchGame.IsSameTeam(PlayerID,PlayerID), ID `0x171` (369): `0`.
+- GNFCCFLANDF.OKKGOFFDDKH(PlayerID), ID `0x16F` (367): `0`.
+- HMGPJFPFGHH.HGJLEHELHNL(), ID `0x170` (368): `0`.
+
+**Runtime interpretation:** given the inspected native `WrappersManagerImpl.IsPatched(int)` logic (manager guard, wrapper-array length bounds check, then non-null element test), and the confirmed manager/array chain, these six IDs evaluate as **not patched in this captured runtime state**. This is stronger than merely observing zero bytes: the guard is 1, the array header is coherent, and all target indices are in bounds. This conclusion is limited to these six IDs and this capture; it does not establish that no other methods are patched or that the values cannot change later.
+
+**Session context supplied by user:** at capture time, four players were on the same team. This is contextual metadata only; it does not identify which four runtime Player objects were present and does not prove their relation outputs.
+
+**Phase 20C status:** closed for the six relevant IFix IDs. The native fallback paths are the applicable static implementations for this snapshot, subject to the evidence boundary above.
+
+**Next bounded objective step:** move back to entity classification. Establish a controlled runtime sample containing the local Player, the three other same-team players, and at least one known non-teammate, then resolve their actual Player objects through the MatchGame replication-entity registry. For each resolved Player, capture its PlayerID value and derived team-key byte using the already mapped native helper semantics; compare keys for the four teammates and the non-teammate. Do not call the native helper or invoke game methods from an external process. First identify and validate the Player object / PlayerID field chain from existing metadata and native code, then read the values through the existing read-only driver. This directly tests the non-patched ordinary team-key classifier needed to exclude friends before spatial representation.
+
+**Evidence boundary:** the IFix snapshot removes the six listed wrappers as an explanation for the captured team-comparison/key-generation paths. It does not yet prove the active mode's `EnableDynamicTeamID` value, the actual PlayerID bytes, the active MatchGame subclass, or the runtime population of the replication dictionary.
