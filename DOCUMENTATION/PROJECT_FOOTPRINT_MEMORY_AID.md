@@ -968,3 +968,28 @@ The length matched on two immediate reads. The header is consistent with a manag
 5. Cross-check the candidate pointer chain against the getter's observed dereference sequence and the expected MatchGame field pattern. If it fails, report the chain as unresolved rather than following arbitrary pointers.
 
 **Evidence boundary:** Phase 21A/21B establishes a repeatable global-slot address used by two GameFacade accessors and provides a testable route to the static storage. It does not yet prove the slot contains the GameFacade static-fields pointer or that offset +4 yields a valid MatchGame object. Phase 21C is intended to settle that exact question with bounded read-only reads.
+
+
+### 21.2 Phase 21C — correction to accessor PC-relative address calculation (2026-12-24)
+
+**User-supplied runtime result from the first Phase 21C attempt:**
+- Module base: `0x91148000`.
+- The probe read address `0x99299124` (module RVA `0x08151124`) and returned exactly `0x1A000000`.
+- This value is not a valid aligned pointer to the candidate static-fields block; the chain was correctly rejected.
+- This result does **not** validate or invalidate the accessor-derived global slot because the address calculation in §21.1 contained a +4 PC-bias error.
+
+**Disassembly correction (ARM state):**
+- In both getters, the register-indexed load `LDR r0,[pc,r0]` is at method offset `+0x70`, not `+0x74`.
+- ARM's PC value for that instruction is instruction address + 8, i.e. method offset `+0x78`.
+- The preceding literal load reads the 32-bit displacement from method offset `+0xB4`:
+  - `get_IsCameraMode`: literal `0x03769E30`.
+  - `get_IsEnemyHideByCameraMode`: literal `0x037693E0`.
+- Correct effective global-slot address for both:
+  - `0x97B2E278 + 0x78 + 0x03769E30 = 0x9B299120`.
+  - `0x97B2ECC8 + 0x78 + 0x037693E0 = 0x9B299120`.
+- Therefore the previously recorded `0x9B299124` was four bytes too high. The correct candidate slot is `0x9B299120`, module RVA `0x08151120`.
+- The next instruction at method offset `+0x74`, `LDR r0,[r0]`, dereferences the value loaded from this global slot. This is consistent with the slot containing an indirection pointer; the exact object/static-storage semantics still require runtime validation.
+
+**Next action:** repeat the same bounded Phase 21C read-only probe with only the slot corrected to `module_base + 0x08151120`. Do not follow the old `0x99299124` value and do not infer any class/static-field layout until the corrected pointer chain is read and checked. If the corrected slot contains a plausible pointer, read its first 16 bytes and only then evaluate the candidate `CurrentGame` and `CurrentMatchGame` fields at +0/+4.
+
+**Evidence boundary:** the failed first attempt is explained by a demonstrable ARM PC-bias arithmetic error, not by evidence that the shared accessor slot is false. The corrected slot remains a candidate pending the next runtime capture.
