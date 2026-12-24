@@ -1702,3 +1702,59 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - This phase supersedes the earlier Phase 21S recommendation to sample only a few PlayerNetwork objects: the changed 4v2 capture found six typed objects, so the next capture must read all six rather than stop at four.
 - It also corrects the interpretation of the prior four-sample cap: the active Dictionary scan itself completed successfully; only detailed PlayerID sampling was capped.
 - Runtime pointers, IFix states, mode values, and player populations are snapshot-specific.
+
+
+### 21.21 Phase 21U — relation-dispatch target chain expanded (2026-12-24)
+
+**Capture provenance and safety:**
+- User-provided output from `relation_corrected_targets_probe`; target remains `com.dts.freefireth`, ARM32/ELF32.
+- Runtime base at the preceding related captures = `0x9114F000`; the new output reports exact reads but does not repeat PID/base in the pasted excerpt. Do not transplant runtime object pointers from other captures.
+- All reads used the established `/dev/phmeop` interface. No target methods were invoked and no target memory was modified.
+
+**Corrected target identification:**
+- The earlier `relation_semantic_targets_probe` label `A_CALL_TARGET` used RVA `0x09F8620C`; that was a mistaken target calculation and must not be treated as the call target from `0x09F345B0`.
+- Correct ARM BL decoding from `0x09F345B0 + 0x7C` (instruction bytes `31 9C FF EB`) gives target RVA `0x09F1B6F8`.
+- The subsequent corrected probe read `0x09F345B0` and confirmed the call target `0x09F1B6F8` separately as `A_INTERNAL_CALL`.
+
+**Confirmed native branch graph:**
+- From `GameFacade.IsLocalTeammate(Player)`'s downstream routine at RVA `0x0836BBD0`, previously decoded calls lead to:
+  - `+0x34 → 0x097973DC`
+  - `+0x5C → 0x09797514`
+  - `+0x70 → 0x09797514`
+  - `+0x88 → 0x09F24178`
+  - `+0xB0 → 0x09772A90`
+- New exact reads confirm:
+  - `0x097973DC + 0x28 → 0x09F23EBC`
+  - `0x097973DC + 0x4C → 0x09F2403C`
+  - `0x097973DC + 0x50 → 0x0979A4BC`
+  - `0x097973DC + 0x80 → 0x09F23E50`
+  - `0x09797514 + 0x28 → 0x09F24174`
+  - `0x09797514 + 0x6C → 0x09F24178`
+  - `0x09797514 + 0x84 → 0x09F24040`
+  - `0x09797514 + 0x8C → 0x09F24194`
+  - `0x09797514 + 0x94 → 0x09F24024`
+- These are ARM32 branch-target calculations from the supplied exact instruction bytes, not semantic method names.
+
+**What the newly read bodies show (without over-labeling):**
+- `0x09F1B6F8` begins with a normal ARM function prologue and compares several values loaded from structures through offsets `+0x04`, `+0x08`, `+0x0C`, `+0x10`, `+0x14`, `+0x18`, and `+0x1C`; it has conditional branches and a loop-like path. This is consistent with a structured comparison/search helper, but its argument types and semantic role are not yet established. Do not label it PlayerID or team comparison without corroboration.
+- `0x09F2403C` begins with four short unconditional branch instructions before a conventional prologue at offset `+0x14`. Treat the initial bytes as a dispatch/stub region, not the start of one ordinary function.
+- `0x09F24174` likewise begins with a sequence of branch instructions; a conventional function prologue appears at offset `+0x34`. Do not assume the RVA itself is the function body entry.
+- `0x09F23E54` contains branch/stub material before another conventional prologue at offset `+0x64`. The previously resolved veneer path into `0x09F23EBC` remains a separate confirmed target.
+- `0x0979A4BC` begins with a normal prologue and an IFix-style initialization/patch-check sequence. Its semantic role remains unresolved.
+- `0x09772A90` begins with a normal prologue and accesses fields through a structure pointer; it also has an internal call at `+0x40`. It remains an unresolved helper.
+- The bytes at `0x09F24040` overlap the same stub/body region as `0x09F2403C`; do not count them as independent semantic functions without resolving the dispatch layout.
+
+**Interpretation boundary:**
+- This phase establishes a larger native call graph under `IsLocalTeammate`, but does not yet prove which helper computes Friendly/Hostile or whether raw `PlayerID+0x08` is the final comparison key.
+- The previous conclusion that `IsLocalTeammate` reaches relation-related routines remains valid as a control-flow observation. The precise semantics of the downstream helpers are still open.
+- No return values were obtained by invoking these methods; all conclusions derive from static instruction decoding and exact memory reads.
+
+**Next bounded step:**
+1. Resolve the stub layout around `0x09F23E50–0x09F24194` and identify the actual function entry addresses reached by the branch veneers.
+2. Decode only the direct calls and conditional branches in `0x09F1B6F8`, `0x0979A4BC`, and `0x09772A90`; determine argument flow and data structures before assigning names.
+3. Compare the resulting candidate against the already validated `Player.get_PlayerID()` source at `Player+0x2E8` and the MatchGame Slot99 fallback. Do not invoke target methods or modify memory.
+4. Keep team classification separate from alive/dead decoding until the relation return path is understood.
+
+**Supersession:**
+- This phase corrects the mistaken `0x09F8620C` target label in the earlier probe discussion. The confirmed internal call from `0x09F345B0` is `0x09F1B6F8`.
+- It supplements Phase 21T's request for full native call-flow analysis; it does not supersede the snapshot-specific mode and registry facts recorded there.
