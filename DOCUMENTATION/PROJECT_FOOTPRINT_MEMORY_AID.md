@@ -1216,3 +1216,43 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Read a small fixed sample of Entry records (not the full registry), verify active/free markers and the key/value slot positions, then resolve only the runtime class header of a few non-null values.
 - Do not infer that a value is a Player from its non-null pointer or base type alone. Require exact class-name/namespace evidence and, if needed, a validated parent-class chain.
 - Keep the sample read-only and stop before broad registry traversal. Team/faction and alive/dead classification remain unproven.
+
+
+### 21.7 Phase 21G — distributed replication-entry sample identifies PlayerNetwork (2026-12-24)
+
+**Runtime capture — `replication_entry_distributed_probe` (user-supplied):**
+- Target chain revalidated:
+  - module base `0x91148000`;
+  - GOT slot `0x9B298120` → TypeInfo cell `0x9B52F334`;
+  - runtime class `COW.GameFacade` at `0xE8701F80`;
+  - static_fields `0xC0426990`;
+  - CurrentMatchGame `0x83279550`;
+  - replication dictionary `0x8C1A9810`;
+  - Entries array `0x5D241800`.
+- This is a different runtime snapshot from Phase 21E; do not carry forward old object addresses or dictionary counters.
+- Dictionary header at this capture: `_count=41`, `_freeCount=9`, Entries array length 89. Thus 32 active entries exist at this snapshot (`41-9`), not 41 players. Capacity 89 is not entity count.
+- Eight physical Entry indices were sampled: 8, 10, 12, 14, 17, 19, 21, 25. All eight records were readable, active, and had non-null values.
+- Concrete runtime value classes:
+  - indices 8, 10, 12, 14: `COW.GamePlay.LevelDynamicCollider`;
+  - indices 17, 19, 21: `COW.GamePlay.PlayerNetwork`;
+  - index 25: `COW.GamePlay.LevelShelter`.
+- The three PlayerNetwork values had replication keys `0x13`, `0x15`, and `0x17` respectively. These keys are observed dictionary keys; their external semantic identity is not yet established.
+- All eight runtime class headers and class name/namespace strings resolved exactly; no failed reads.
+
+**Static metadata cross-check from the same target dump.cs:**
+- `COW.GamePlay.PlayerNetwork` is TypeDefIndex 34713 and is declared:
+  `internal class PlayerNetwork : Player, IEventContext, LPMPJBMPANM`.
+- `COW.GamePlay.Player` is TypeDefIndex 34147 and derives from `AttackableEntity`.
+- Therefore, the three runtime objects whose exact class is `COW.GamePlay.PlayerNetwork` are metadata-confirmed subclasses of `COW.GamePlay.Player`. This is the first confirmed runtime identification of actual Player-derived objects in `MatchGame.m_ReplicationEntitis`.
+- The capture proves at least three Player-derived entries in this snapshot. It does not establish that the full eight-player lobby is represented by exactly eight PlayerNetwork objects in this dictionary, nor does it identify which are friendly or hostile.
+
+**Interpretation and evidence boundary:**
+- The sample demonstrates the heterogeneous nature of `m_ReplicationEntitis`: environmental objects and Player-derived objects coexist in the same registry.
+- Physical Entry index is not a semantic entity category. Do not assume remaining players occur in contiguous later slots or that key values equal slot indices.
+- No team/faction relation, local-player identity, player alive/dead state, or authoritative server status was read in this phase.
+- The prior Phase 21F layout remains applicable: Entry stride 0x10; hashCode +0x00, next +0x04, key +0x08, value +0x0C relative to each Entry; array data starts at +0x10.
+
+**Next bounded step:**
+- Trace the existing semantic accessor `GameFacade.CurrentLocalPlayer()` (RVA `0x069EF430`) and `GameFacade.CurrentLocalPlayerID()` (RVA `0x069F10B0`) using the current ELF32 build and runtime bytes; do not substitute an unverified raw MatchGame field such as +0x94.
+- Establish the local Player object/PlayerID through the accessor's actual native implementation, then compare that identity with only the already-confirmed Player-derived sample values using the established team-relation path. Do not infer friend/foe from dictionary keys or PlayerNetwork class identity.
+- Keep the next runtime probe read-only and narrowly scoped. Alive/dead classification remains deferred until player identity and team relation are validated.
