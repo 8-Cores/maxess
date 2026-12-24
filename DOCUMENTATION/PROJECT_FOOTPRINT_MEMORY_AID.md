@@ -1293,3 +1293,31 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Build a read-only runtime probe for the minimum pointer chain required by the native implementation; validate each pointer, class identity, and collection bounds before reading the local Player reference or PlayerID.
 - Do not invoke game methods remotely, modify memory, or infer local identity from registry keys. Once local identity is established, compare it against only a small, already-confirmed Player-derived sample through the previously established team-relation semantics.
 - Keep alive/dead classification deferred until local identity and friend/foe relation are proven.
+
+
+### 21.9 Phase 21I — local-player chain probe code defect identified; no runtime conclusion (2026-12-24)
+
+**User-supplied run — `local_player_chain_validate`:**
+- Target package and PID were found; `OP_MODULE_BASE=0x803` returned 0 and module base was `0x91148000`.
+- The previously confirmed GameFacade chain prefix was re-read:
+  - GOT slot `0x9B298120`;
+  - TypeInfo cell `0x9B52F334`;
+  - GameFacade class pointer `0xE8701F80`.
+- The probe then stopped with `READ_ERROR,address=0x9bf2,errno=1`; no class name, static_fields, CurrentGame, match object, local Player, or PlayerID result was produced.
+- Compiler also emitted an unused-variable warning for `expected_typeinfo_cell`; this variable was redundant and is removed in the corrected probe.
+
+**Root cause in the submitted C source:**
+- `get_class_info()` accepts a managed object address and correctly interprets its first word as an `Il2CppClass*`.
+- The probe incorrectly called this object-oriented helper with `gamefacade_class`, which was already an `Il2CppClass*`. The helper therefore dereferenced the class header as though it were an object header, then treated unrelated header data as a name pointer. This explains the invalid low read address and premature failure.
+- The same distinction must be maintained for the expected class: a TypeInfo cell resolves directly to an `Il2CppClass*`, whereas a managed instance resolves to its class pointer through the instance's first word.
+- Correction: split the logic into (1) `get_klass_info()`, which accepts a class pointer directly and reads its name/namespace fields, and (2) `get_object_class_info()`, which first reads the class pointer from an instance and then delegates to `get_klass_info()`. Use the former for GameFacade and expected class pointers; use the latter for CurrentGame, match object, local Player, and hierarchy items.
+
+**Evidence boundary:**
+- This run validates only the module base and the already-known GameFacade GOT/TypeInfo/class pointer prefix.
+- It does not validate the remainder of the local-player chain. No conclusion may be drawn about CurrentGame compatibility, the match object, local Player pointer, PlayerID, or friend/foe identity.
+- The failure is a probe implementation error, not evidence that the target memory or previously confirmed class pointer is invalid.
+- No target methods were invoked and no target memory was modified.
+
+**Next bounded step:**
+- Rerun the corrected read-only probe with the separate class-pointer and object-pointer helpers. Preserve exact-length read checks and stop on the first failed read.
+- Do not broaden registry sampling or begin alive/dead analysis until the local Player and PlayerID are actually validated.
