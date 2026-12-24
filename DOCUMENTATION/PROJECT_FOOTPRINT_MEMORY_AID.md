@@ -1936,3 +1936,48 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession and correction**
 - This phase supersedes the earlier assumption that the failed `MATCH_CHAIN_FAILED` meant the MatchGame chain itself was invalid.
 - It does not supersede the caution that `UMAData.isTeammate` is avatar-derived or that the death-byte semantics remain unverified.
+
+
+### 21.26 Phase 21Z — Player.IsDead field provenance and native getter/setter disassembly (2026-12-24)
+
+**Scope:** death-state field only. Team classification is not reopened.
+
+**Correction to Phase 21Y population interpretation**
+- User clarifies that the earlier successful team-flag capture and the later capture belong to different game sessions/matches. Their player populations and TRUE/FALSE counts must not be compared as if they were snapshots of one roster or one continuous match.
+- The team-classification route `UMAData.isTeammate` is considered resolved for the project's current purpose based on the user's prior validation. Do not reopen it absent a concrete failure.
+
+**Source-bundle evidence — `examples.txt`**
+- At source line 259, the consumer reads `Mem.Read<bool>(entity + Offsets::Player_IsDead)` and assigns the result to `player.IsDead`.
+- At source line 557, the offsets block declares `Player_IsDead = 0x50`.
+- The example's consumer treats a true value as dead and removes that entity from its processing list.
+- This is evidence of how the example author consumes the candidate; by itself it is not independent validation of the offset or runtime semantics.
+
+**Metadata evidence — current TH `dump.cs`**
+- `COW.GamePlay.Player` (TypeDefIndex 34147) directly derives from `AttackableEntity`; its own first listed instance field begins at `0x58`.
+- `COW.GamePlay.AttackableEntity` (TypeDefIndex 34237) declares a private `bool AEPALDBECFK` at instance offset `0x50`.
+- The same class declares `get_IsDead()` at RVA `0x6AB7E30` and `set_IsDead(bool)` at RVA `0x6AB7E84`.
+- Therefore `Player + 0x50` is the inherited Boolean backing field associated with the `IsDead` property in this build's metadata. This is no longer merely a third-party offset guess.
+
+**Native binary evidence — current `libil2cpp.so`**
+- The file is ELF32 little-endian ARM, matching the current TH target architecture.
+- Disassembly at getter RVA `0x6AB7E30` shows an IFix/patch-dispatch check. In the unpatched fallback path, instruction at RVA `0x6AB7E7C` is `LDRB r0, [r4, #0x50]`, followed by the method epilogue. Here `r4` holds the instance pointer.
+- Disassembly at setter RVA `0x6AB7E84` also checks the IFix path. In its fallback path, RVA `0x6AB7F08` executes `STRB r4, [r5, #0x50]`; the instance is held in `r5` and the Boolean argument in `r4`.
+- This directly corroborates the metadata: the normal native getter reads one byte at `this+0x50`, and the normal native setter writes one byte there.
+- The IFix branches are real and must remain a caveat: when a patch is installed, the getter/setter can dispatch through a replacement path instead of the direct fallback. The static disassembly alone does not establish whether the relevant patch is active in a particular runtime snapshot.
+
+**Evidence status**
+- **Structurally confirmed:** `Player + 0x50` is the inherited `AttackableEntity` Boolean backing field for `IsDead` in the current TH metadata.
+- **Native fallback confirmed:** getter performs an 8-bit load from `this+0x50`; setter performs an 8-bit store to `this+0x50`.
+- **Consumer corroboration:** `examples.txt` reads the same byte as `bool` and interprets true as dead.
+- **Runtime transition not yet captured:** the previous successful probe read zero for all sampled PlayerNetwork objects, but the later attempt terminated at `MATCH_CHAIN_FAILED` before any post-death field read. No before/after death pair exists yet.
+- **IFix runtime state unresolved for this property:** do not assume the getter's patch branch is active or inactive based on unrelated method checks.
+
+**Next bounded step**
+1. Do not search for a different death offset yet; current metadata and native code agree on `+0x50`.
+2. Make the next read-only runtime capture specifically verify the same entity's byte at `Player+0x50` before and after an observed death, with granular chain-read status and stable entity pointer checks.
+3. If the byte changes from 0 to 1 on death, record runtime confirmation. If it remains 0, inspect the property's IFix dispatch state and compare the relevant state transition source before considering another field.
+4. Keep knocked/downed state separate: `examples.txt` treats `Player_ShadowBase + XPose` as a separate `IsKnocked` check, not as the `IsDead` field.
+
+**Supersession**
+- This phase supersedes the previous status of `Player+0x50` as an unverified semantic candidate. Its metadata identity and native fallback behavior are now confirmed.
+- Only its observed runtime value transition and the active IFix behavior remain to be tested.
