@@ -863,3 +863,33 @@ The reviewed source defines `OP_MODULE_BASE=0x803`; it does not define `OP_MODUL
 5. If an entry is nonzero, treat it only as evidence that the corresponding array slot contains a non-null pointer. If zero, treat it as an empty slot at this instant. Do not label a patch active until the relationship between this array and `IsPatched(id)` is independently validated; the native `IsPatched` method has an additional manager guard and bounds logic.
 
 **Evidence boundary:** this test can validate the candidate wrapper-array layout and inspect the six relevant slots. It cannot establish what the pointed-to wrapper does, prove the runtime result of team comparison, or establish that a patch is behaviorally active. The next parent-objective step remains resolving the runtime team-key path, not broad IFix enumeration.
+
+
+### 20.6 Phase 20C — wrapper-array slot validation (2026-12-24)
+
+**Runtime result supplied by user — `ifix_wrapper_slots_probe`:**
+- Driver open, module-base query, manager chain, and all requested reads succeeded.
+- Module base remained `0x91148000`; static slot `0x9b354f34` → manager pointer `0x9b52ff04` → manager object `0xc9b6d460`.
+- Manager guard at `+0x74` = `1`.
+- Manager field at `+0x5C` = `0xc9e58df8`; dereference yielded candidate array `0x85d99000`.
+- Four 32-bit header words were readable:
+  - `+0x00 = 0xc9b76498`
+  - `+0x04 = 0`
+  - `+0x08 = 0` (bounds pointer)
+  - `+0x0C = 148776` (max_length)
+- Two immediate reads of `+0x0C` agreed: `148776`; output `ARRAY_LENGTH_STABLE,YES`.
+- All six selected entries were readable and NULL:
+  - `0xBBB` (3003), GameFacade.IsSameTeam(Player,Player): `0`
+  - `0x172` (370), GameFacade.IsSameTeam(PlayerID,PlayerID): `0`
+  - `0xBBA` (3002), MatchGame.IsSameTeam(Player,Player): `0`
+  - `0x171` (369), MatchGame.IsSameTeam(PlayerID,PlayerID): `0`
+  - `0x16F` (367), GNFCCFLANDF.OKKGOFFDDKH(PlayerID): `0`
+  - `0x170` (368), HMGPJFPFGNN.HGJLEHELHNL(): `0`
+
+**Interpretation:** the candidate array has a coherent IL2CPP array header shape (null bounds pointer, stable max_length, and readable indexed elements). The manager guard is nonzero. The inspected native `IsPatched(id)` body checks the indexed element for non-null after its manager/array guards and bounds check. Therefore, for this runtime snapshot, the six selected IDs resolve to the unpatched/native fallback path. This is stronger than merely observing init flags; it is still a point-in-time memory observation, not proof that no other IFix patches exist or that the six slots cannot change later.
+
+**Scope correction:** the probe's display label for index 0x170 contained a typographical class-name error; the intended method is `HMGPJFPFGNN.HGJLEHELHNL()`. The numeric index and read address were correct.
+
+**Phase 20C status:** accepted for the six selected IDs. Do not enumerate the rest of the 148,776 slots.
+
+**Next parent-objective step — Phase 21:** return to the runtime classification input. The ordinary MatchGame fallback is now supported as unpatched for the two MatchGame comparison IDs and the shared key helper in this snapshot. The next smallest useful test is to resolve the active `GameFacade.CurrentMatchGame` instance and its `m_GameModeSetting` field (MatchGame object offset `+0x54`), then inspect `EnableDynamicTeamID` at the already-established setting offset `+0xAAD`, with all pointer dereferences and the final byte read reported separately. Before runtime testing, derive and verify the TH ARM32 GameFacade class/static-fields route from the existing matching `dump.cs` and native binary; do not reuse historical Max ARM64 class-cell RVAs or static-field layouts. If that static route is not already established, perform only that focused static derivation first. The result determines whether the next team-key observation should expect raw PlayerID byte `+0x8` or the dynamic `GNFCCFLANDF` map lookup. No player enumeration or spatial/box work should precede resolving this branch.
