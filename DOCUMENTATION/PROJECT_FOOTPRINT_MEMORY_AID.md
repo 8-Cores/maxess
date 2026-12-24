@@ -1530,3 +1530,33 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - No target memory was modified.
 
 **Next bounded step:** resolve only the active relation-mode branch for this match (ordinary team versus faction mode), using the already validated GameModeSetting/match context and existing metadata/native evidence. If ordinary team mode is confirmed, the current snapshot's raw byte equality supports Friendly for samples 1 and 3 and non-Friendly for sample 2; do not expand the registry scan. If faction mode is active, stop using raw byte +0x08 as the classifier and follow PRI faction ID varID 34 instead.
+
+
+### 21.17 Phase 21Q — relation-mode IFix dispatch ruled out for both gate helpers (2026-12-24)
+
+**User-supplied runtime output from `faction_gate_ifix_probe`:**
+- IFix static slot `0x9B354F34` → cell `0x9B52FF04` → manager `0xC9B6D460`.
+- Manager guard at `+0x74` = 1.
+- Wrapper-array holder `0xC9E58DF8` → array `0x85D99000`.
+- Array length = 148776 (0x24528), so method IDs 345 and 346 are within bounds.
+- IFix patch slot for ID 345 (`GameFacade.IsUGCInfectionMode()`, RVA `0x06A065FC`) = 0.
+- IFix patch slot for ID 346 (`GameFacade.IsTeammateOfSameFaction()`, RVA `0x069FAF3C`) = 0.
+- Result: `IFIX_GATE_PATCH_STATE_CAPTURED`; exact reads; read-only; no target methods invoked and no target memory modified.
+
+**Conclusion for this runtime snapshot:**
+- Both helpers are unpatched; their native fallback implementations are the active implementations when called in this snapshot.
+- This removes IFix replacement as an explanation for the relation-mode decision.
+- It does **not** prove that `IsTeammateOfSameFaction()` is equivalent to `IsUGCInfectionMode()`. Their native bodies must still be compared/disassembled; do not infer that one simply delegates to the other.
+- The previously established `GameFacade.IsSameTeam(Player,Player)` branch remains: gate true → `IsSameFaction(Player,Player)` (PRI varID 34 comparison); gate false → `MatchGame.IsSameTeam(Player,Player)` (PlayerID-derived team-key comparison).
+- In this capture, `EnableDynamicTeamID=0`; therefore the ordinary MatchGame helper's key is the raw PlayerID byte at `+0x08`, subject to its outer context guard.
+- Consequently, the raw-byte grouping observed in Phase 21P is still provisional for Friendly/Hostile labels until the native gate's actual return condition is resolved.
+
+**Next bounded step:**
+- Finish disassembly of the native fallback body of `GameFacade.IsTeammateOfSameFaction()` at RVA `0x069FAF3C`. Resolve its literal/GOT references and called helpers only far enough to identify the exact mode/configuration predicate controlling its boolean return.
+- Use the already captured `IsUGCInfectionMode()` body at RVA `0x06A065FC` only as a comparison target; do not expand into unrelated mode helpers or scan candidate offsets.
+- Once the gate's predicate is identified, validate only the specific referenced runtime value if necessary. If the gate is false, the Phase 21P raw team-key grouping becomes the applicable branch; if true, stop using raw +0x08 and follow the faction-ID path.
+- Do not invoke target methods remotely. Keep the investigation read-only and defer alive/dead decoding.
+
+**Supersession / scope:**
+- This phase supersedes the instruction to first check whether IFix IDs 345 and 346 are patched: both are now confirmed zero for this snapshot.
+- Patch state and mode values are snapshot-specific and must be rechecked after a session/mode change.
