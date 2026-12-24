@@ -1474,3 +1474,34 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Do not classify from the byte alone until the per-Player PlayerID getter path and applicable relation path are validated.
 
 **Next bounded step:** inspect the native body of `Player.get_PlayerID()` at RVA `0x6754200` and its return-value construction. Do not guess a Player/PlayerNetwork field offset and do not invoke the getter remotely. After its source is established, read the corresponding 24-byte value from only the already type-validated PlayerNetwork registry entries and compare through the ordinary team relation semantics.
+
+
+### 21.15 Phase 21O — Player.get_PlayerID source field runtime-validated (2026-12-24)
+
+**Native getter analysis:**
+- `Player.get_PlayerID()` RVA `0x06754200`, VA in the captured process `0x9789C200`.
+- The getter begins with an IFix check using Method ID 328. Its native fallback copies/returns the 24-byte PlayerID value from `this + 0x2E8`.
+- Runtime IFix chain was valid: guard = 1, wrapper array length = 148776, slot for ID 328 at `0x85D99530` contained zero. Thus this getter was unpatched in the captured snapshot.
+
+**User-supplied runtime comparison from `player_id_field_validate`:**
+- Target PID 32004; module base `0x91148000`.
+- CurrentMatchGame `0x83279000`; match object `0x6D0B5800`; local Player `0x5D4B5000`.
+- Reference PlayerID address: `m_Match + 0x98 = 0x6D0B5898`; exact 24-byte read.
+- Getter source candidate: `Player + 0x2E8 = 0x5D4B52E8`; exact 24-byte read.
+- Both values were byte-identical: `04 00 00 01 04 00 00 00 01 04 00 00 00 00 00 00 10 00 00 00 00 00 00 00`.
+- Result: `METHOD_PATCHED,NO`, `PLAYER_ID_MATCH,YES`.
+- Therefore `Player + 0x2E8` is runtime-validated as the local PlayerID source for this snapshot, consistent with the native getter fallback.
+- This proves the source for the local Player object only. It does not yet prove the same offset is valid on every PlayerNetwork registry object, though inheritance and the getter contract make it the leading candidate to validate on a small typed sample.
+
+**Evidence boundary:**
+- No target method was invoked and no target memory was modified.
+- The compiler emitted one harmless `-Wunused-variable` warning for an unused local variable in the test harness; it does not affect the runtime result.
+- No friend/foe relation or alive/dead status has yet been established.
+
+**Next bounded step:**
+- Use the already validated replication Dictionary Entry layout and the known PlayerNetwork type identity to inspect only a small number of active entries.
+- Validate each sampled value's runtime class hierarchy includes PlayerNetwork/Player, then read its 24-byte PlayerID at candidate offset `+0x2E8`.
+- Compare only the PlayerID team-key semantics now known for this mode (`EnableDynamicTeamID=0`, ordinary helper raw byte +0x08 subject to the outer context guard). Do not infer relation from replication keys or Entry indices.
+- Stop after a few representative PlayerNetwork entries; if the offset matches the class contract, proceed to the smallest safe friend/foe relation validation. Defer alive/dead decoding.
+
+**Supersession:** Phase 21M's instruction to inspect the getter before testing a Player field offset is completed by this phase. The earlier PlayerID-source uncertainty is superseded for the local Player object in this runtime snapshot.
