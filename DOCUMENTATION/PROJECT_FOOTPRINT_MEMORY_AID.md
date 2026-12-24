@@ -1321,3 +1321,33 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Next bounded step:**
 - Rerun the corrected read-only probe with the separate class-pointer and object-pointer helpers. Preserve exact-length read checks and stop on the first failed read.
 - Do not broaden registry sampling or begin alive/dead analysis until the local Player and PlayerID are actually validated.
+
+
+### 21.10 Phase 21J — local-player chain advances to unresolved expected-class reference (2026-12-24)
+
+**Runtime capture — corrected `local_player_chain_validate` (user-supplied):**
+- Target chain prefix now passes:
+  - GameFacade GOT slot: `0x9B298120`;
+  - TypeInfo cell: `0x9B52F334`;
+  - GameFacade class: `0xE8701F80`;
+  - exact class identity: `COW.GameFacade`;
+  - static_fields: `0xC0426990`;
+  - CurrentGame: `0x83279550`;
+  - CurrentMatchGame: `0x83279550`;
+  - equality: YES.
+- The expected-class reference path was reached:
+  - expected GOT slot: `0x9B29D160`;
+  - expected TypeInfo cell: `0x9B5C0FE4`;
+  - dereferenced value printed as `0xA0007BBB`.
+- The test then stopped before printing `EXPECTED_GAME_CLASS_NAME`; no CurrentGame runtime class, hierarchy comparison, MatchGame.m_Match, local Player pointer, or PlayerID was validated.
+
+**Interpretation / correction to assumptions:**
+- The expected-class cell value `0xA0007BBB` is not a plausible aligned `Il2CppClass*` under the current class-header assumptions (it is not 4-byte aligned). Do not pass it to class-header readers or infer an expected class name.
+- This does not invalidate the GameFacade chain or the CurrentGame static-field reads.
+- The expected GOT slot and cell addresses are observed. The meaning/indirection of the value stored at the cell remains unresolved; previous assumption that one dereference yields an `Il2CppClass*` is not yet runtime-validated for this reference.
+- No conclusion about CurrentGame type compatibility or local-player identity can be drawn from this run.
+
+**Next bounded investigation:**
+- Inspect the exact ARM instructions and relocation at the expected-class reference site in `CurrentLocalPlayer()` and trace the actual load sequence, preserving ARM/Thumb state and literal-pool PC arithmetic.
+- Add a small read-only diagnostic for the expected GOT slot, target cell, and a few aligned words around the referenced runtime address; do not dereference `0xA0007BBB` as a class pointer.
+- Resolve the reference type/encoding from native instructions and metadata before continuing the object chain. Keep all other previously validated addresses as snapshot-specific only.
