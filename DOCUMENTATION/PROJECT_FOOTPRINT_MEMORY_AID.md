@@ -1619,7 +1619,7 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
   - `SUB r0, r0, #58`
   - `CLZ r0, r0`
   - `LSR r0, r0, #5`
-- This sequence returns 1 exactly when the helper's 32-bit return value equals decimal 58 (`0x3A)); otherwise it returns 0. It is an equality predicate, not a nonzero test or bitmask test.
+- This sequence returns 1 exactly when the helper's 32-bit return value equals decimal 58 (`0x3A`); otherwise it returns 0. It is an equality predicate, not a nonzero test or bitmask test.
 - The runtime probe read `GameFacade.static_fields = 0xC0426990` and `static_fields + 0xA4 = 0x0000000F` (decimal 15), exact 4-byte read.
 - IFix Method ID 281 was also confirmed unpatched (slot `0x85D99474` = 0) in that capture; manager guard = 1 and wrapper-array length = 148776.
 - Since 15 != 58, the unpatched native `IsUGCInfectionMode()` fallback evaluates to **false (0)** in this runtime capture.
