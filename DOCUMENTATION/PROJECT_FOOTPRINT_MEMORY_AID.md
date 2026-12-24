@@ -1841,3 +1841,47 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession:**
 - This phase supersedes any suggestion that the currently visible `0x09F1B6F8` bytes alone establish a self-contained comparison function or a direct PlayerID/team comparison.
 - Caller evidence now shows a multi-field stack argument block and a preserved-register argument; argument types and relation semantics remain unresolved.
+
+
+### 21.24 Phase 21X — caller continuation and indirect-call flow (2026-12-24)
+
+**Capture provenance**
+- User-provided `relation_argument_completion` output; target `com.dts.freefireth`, ARM32/ELF32.
+- PID 27293; module base `0x9114F000`; `OP_MODULE_BASE=0x803` succeeded.
+- Exact read: 512 bytes at RVA `0x09F34630`; exact read: 192 bytes at RVA `0x09F1B6A8`.
+- User confirms current match context is 2v2 (four players). This capture is code-only and does not enumerate/classify those players.
+- Read-only; no target methods invoked and no target memory modified.
+
+**Caller setup and indirect call**
+- Caller entry is at RVA `0x09F345B4`, following preceding stub/branch material in the earlier 320-byte capture.
+- At caller entry, `r10` is initialized from incoming `r1`, and `r5` is initialized from incoming `r0`.
+- The caller constructs a stack argument block and invokes `0x09F1B6F8` with `r0` loaded from a preserved register.
+- In the continuation at RVA `0x09F34660`, bytes `35 FF 2F E1` decode as `BLX r5`. Immediately before this, the code loads a value through the stack-held pointer into `r0` and sets `r1=r10`.
+- Therefore the caller performs an indirect call through the original incoming `r0` value (preserved in `r5`), with arguments including a stack-derived value and the original incoming `r1`. The exact function-pointer type and semantic contract are unknown.
+- This is significant: the caller's behavior is partly parameterized by a callback/function pointer. Do not describe the entire path as a fixed direct relation comparator.
+
+**Post-comparison loop and helper call**
+- The continuation compares several stack-held values against fields loaded from objects referenced by stack/register values, including byte/word comparisons around offsets `+0xB4` and fields at stack offsets `+0x30`, `+0x34`, and `+0x38`.
+- The code updates a stack-held cursor/value by `+0x0C` and loops while comparison conditions hold. This is consistent with iterating over a structured sequence, but its element type and purpose are not yet proven.
+- At RVA `0x09F346D8`, instruction bytes `08 9C FF EB` decode to a direct BL target at RVA `0x09F1B700`.
+- The caller then reaches its epilogue around RVA `0x09F34700`; following bytes include unrelated adjacent code/stubs and must not be folded into this caller without separate control-flow proof.
+
+**Backward target context**
+- The new 192-byte read beginning at RVA `0x09F1B6A8` shows the routine ending at approximately `0x09F1B6F0`, followed by a distinct prologue at `0x09F1B6F8`.
+- The earlier call from inside `0x09F1B6F8` back to RVA `0x09F1B6B8` therefore targets code inside the preceding routine's body, not a separately established function entry. Treat it as an intra-region control-flow edge unless further disassembly proves otherwise.
+- The preceding routine's visible instructions operate on byte/word fields and update a field through a pointer; its full semantics remain unidentified.
+
+**Conclusions**
+- The call at `0x09F346D8` establishes a second direct helper target, `0x09F1B700`, which is the next bounded code target to inspect.
+- The `BLX r5` establishes a caller-supplied indirect function pointer. Its identity cannot be recovered from static bytes alone; do not guess its target or name.
+- No relation result, friendly/hostile label, player identity, or alive/dead state was observed.
+- The 2v2 match context is user-provided context only, not a semantic interpretation of the disassembly.
+
+**Next bounded step**
+- Read a contiguous window around RVA `0x09F1B700` (include preceding bytes and at least 192 bytes after it) to identify the helper called by the continuation.
+- Optionally re-read the caller entry around `0x09F345B4` only if needed to preserve the exact incoming-register provenance. Do not attempt to invoke `r5` or any target method.
+- Do not broaden into another registry scan or unrelated offsets.
+
+**Supersession**
+- Refines Phase 21W: the caller's post-comparison path contains an indirect `BLX r5` and a direct call to `0x09F1B700`.
+- The prior description of a generic "comparison result consumed by an indirect call" is now precise: `r5` preserves the caller's incoming `r0`, and the indirect call receives a stack-derived `r0` plus preserved incoming `r1`.
