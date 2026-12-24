@@ -1256,3 +1256,40 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Trace the existing semantic accessor `GameFacade.CurrentLocalPlayer()` (RVA `0x069EF430`) and `GameFacade.CurrentLocalPlayerID()` (RVA `0x069F10B0`) using the current ELF32 build and runtime bytes; do not substitute an unverified raw MatchGame field such as +0x94.
 - Establish the local Player object/PlayerID through the accessor's actual native implementation, then compare that identity with only the already-confirmed Player-derived sample values using the established team-relation path. Do not infer friend/foe from dictionary keys or PlayerNetwork class identity.
 - Keep the next runtime probe read-only and narrowly scoped. Alive/dead classification remains deferred until player identity and team relation are validated.
+
+
+### 21.8 Phase 21H — local-player accessors confirmed unpatched at runtime (2026-12-24)
+
+**Runtime capture — `local_player_accessor_ifix_probe` (user-supplied):**
+- Target IFix chain was validated:
+  - global slot address `0x9B354F34` → manager cell `0x9B52FF04` → manager object `0xC9B6D460`;
+  - manager guard at +`0x74` = 1;
+  - holder `0xC9E58DF8` → wrapper array `0x85D99000`;
+  - wrapper array length = 148776; bounds reported valid.
+- `GameFacade.CurrentLocalPlayer()`, IFix method ID 472:
+  - patch slot address `0x85D99770`;
+  - slot value = 0;
+  - runtime status = `NOT_PATCHED`.
+- `GameFacade.CurrentLocalPlayerID()`, IFix method ID 469:
+  - patch slot address `0x85D99764`;
+  - slot value = 0;
+  - runtime status = `NOT_PATCHED`.
+- Given the validated manager guard, array bounds, and in-range method IDs, zero slots establish that neither accessor is IFix-patched in this captured runtime state. This is a snapshot result, not a guarantee about other sessions or later runtime states.
+
+**Runtime code-read validation:**
+- `CurrentLocalPlayer` at VA `0x97B37430` (RVA `0x069EF430`): exact 128-byte read.
+- `CurrentLocalPlayerID` at VA `0x97B390B0` (RVA `0x069F10B0`): exact 128-byte read.
+- Both method reads returned 128 bytes and `METHOD_STATUS,EXACT`.
+- The supplied byte dumps agree with the previously inspected ELF32 ARM method starts. No method was invoked and no target memory was modified.
+
+**Conclusion and evidence boundary:**
+- For this capture, analysis should follow the native/unpatched implementations of both accessors; the IFix replacement path is not active for IDs 472 and 469.
+- The probe does not yet establish the returned local Player pointer, local PlayerID value, the accessors' complete runtime behavior, or the identity of any sampled PlayerNetwork entry.
+- It does not establish friend/foe relation or alive/dead state.
+- The code bytes were read, not executed. Do not treat a static disassembly interpretation as a runtime return-value observation.
+
+**Next bounded step:**
+- Continue offline/native disassembly of the two unpatched accessor implementations, resolving only the concrete static/list/manager references and guards they actually use.
+- Build a read-only runtime probe for the minimum pointer chain required by the native implementation; validate each pointer, class identity, and collection bounds before reading the local Player reference or PlayerID.
+- Do not invoke game methods remotely, modify memory, or infer local identity from registry keys. Once local identity is established, compare it against only a small, already-confirmed Player-derived sample through the previously established team-relation semantics.
+- Keep alive/dead classification deferred until local identity and friend/foe relation are proven.
