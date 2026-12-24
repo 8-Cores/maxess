@@ -1182,3 +1182,37 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Resolve the exact runtime generic Entry element layout for this closed dictionary instantiation using the target's IL2CPP metadata/class data and native implementation. Do not assume a 16-byte Entry stride or a value offset from generic source declarations alone.
 - Only after the stride and field positions are independently established should a tightly bounded sample of a few active Entry slots be examined for key/value shape and concrete runtime class identity. Do not enumerate the full 37-slot array at this stage.
 - Preserve the parent objective and the strict distinction between active dictionary entries, actual Player instances, friendly/non-friendly classification, and alive/dead state.
+
+
+### 21.6 Phase 21F — native Entry stride and field offsets established (2026-12-24)
+
+**Static/native validation against the current ELF32 ARM binary:**
+- `dump.cs` identifies `Dictionary<uint, object>.FindEntry` at RVA `0x08E7D848` (TypeDefIndex 41461 generic method instantiation).
+- Disassembly of `FindEntry` shows:
+  - `_entries` loaded from dictionary + `0x0C`;
+  - array length read at array + `0x0C`;
+  - entry address calculated as array object base + `index << 4`;
+  - `hashCode` read at entry-array object + `index*16 + 0x10`;
+  - `key` read at entry-array object + `index*16 + 0x18`;
+  - `next` read at entry-array object + `index*16 + 0x14` while traversing collision/free chains.
+- `dump.cs` identifies `Dictionary<uint, object>.TryInsert` at RVA `0x08E7DCE4`.
+- Disassembly of `TryInsert` independently calculates array base + `index << 4`, then stores:
+  - value at array object + `index*16 + 0x1C`;
+  - hashCode at + `index*16 + 0x10`;
+  - next at + `index*16 + 0x14`;
+  - key at + `index*16 + 0x18`.
+- These native offsets match the metadata field order of `Dictionary.Entry<TKey,TValue>`: `hashCode`, `next`, `key`, `value` (TypeDefIndex 41455).
+- The generic method instantiation visible in the dump is `Dictionary<uint, object>`, not a named `Dictionary<uint, ReplicationEntity>` instantiation. However, the latter's TValue is a reference type on this ARM32 target, so its Entry value occupies the same 32-bit reference slot. The runtime backing array class is independently confirmed as `Entry[]`, and its length is 37.
+- **Validated element layout for this reference-valued dictionary shape:**
+  - array object header: 0x10 bytes before first element;
+  - element stride: 0x10 bytes;
+  - element hashCode: array + 0x10 + index*0x10;
+  - element next: array + 0x14 + index*0x10;
+  - element key (uint): array + 0x18 + index*0x10;
+  - element value (managed reference): array + 0x1C + index*0x10.
+- This is a native-code layout proof, not yet a runtime read of any Entry record or value pointer.
+
+**Next bounded runtime validation:**
+- Read a small fixed sample of Entry records (not the full registry), verify active/free markers and the key/value slot positions, then resolve only the runtime class header of a few non-null values.
+- Do not infer that a value is a Player from its non-null pointer or base type alone. Require exact class-name/namespace evidence and, if needed, a validated parent-class chain.
+- Keep the sample read-only and stop before broad registry traversal. Team/faction and alive/dead classification remain unproven.
