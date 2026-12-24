@@ -1560,3 +1560,35 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession / scope:**
 - This phase supersedes the instruction to first check whether IFix IDs 345 and 346 are patched: both are now confirmed zero for this snapshot.
 - Patch state and mode values are snapshot-specific and must be rechecked after a session/mode change.
+
+
+### 21.18 Phase 21R — faction gate proven to delegate directly to UGC Infection mode (2026-12-24)
+
+**User-supplied runtime capture:** exact 256-byte reads for:
+- `GameFacade.IsTeammateOfSameFaction()`, RVA `0x069FAF3C`.
+- `GameFacade.IsUGCInfectionMode()`, RVA `0x06A065FC`.
+
+**Native ARM control-flow proof:**
+- `IsTeammateOfSameFaction` is an IFix wrapper with ID 346; Phase 21Q confirmed its patch slot is zero.
+- Its unpatched fallback reaches the final instruction at function offset `+0x8C`: bytes `8B 2D 00 EA`, ARM instruction `B` (unconditional branch).
+- Decoding the PC-relative branch gives target RVA `0x06A065FC`, exactly the entry of `GameFacade.IsUGCInfectionMode()`.
+- `IsUGCInfectionMode` is an IFix wrapper with ID 345; Phase 21Q confirmed its patch slot is also zero.
+- Therefore, in this captured runtime, `IsTeammateOfSameFaction()` delegates directly to `IsUGCInfectionMode()`; this is proven by the native branch, not inferred from naming or correlation.
+
+**Relation-mode consequence:**
+- The previously established `GameFacade.IsSameTeam(Player,Player)` branch is now fully characterized at the gate:
+  - gate true (UGC Infection mode) → `GameFacade.IsSameFaction(Player,Player)`, which compares PRI faction IDs (varID 34);
+  - gate false → `MatchGame.IsSameTeam(Player,Player)`, which compares PlayerID-derived team bytes.
+- `EnableDynamicTeamID=0` in the current runtime capture. Thus, on the ordinary-team branch, the helper returns raw PlayerID byte `+0x08` (subject to the already identified outer context guard).
+- Phase 21P's three typed PlayerNetwork samples had raw bytes: local `0x01`; sample 1 `0x01`; sample 2 `0x02`; sample 3 `0x01`. These are suitable team-key candidates **only if** the current UGC Infection predicate is false.
+- The captured function bytes show that `IsUGCInfectionMode`'s unpatched native fallback calls RVA `0x069E7DC8` (BL at function offset `+0x88`) and then transforms/tests the returned value. The precise predicate/data source is not yet decoded; do not assume its runtime result.
+- No target method was invoked, no target memory was modified, and no current UGC Infection boolean was read.
+
+**Next bounded step:**
+- Disassemble only the helper at RVA `0x069E7DC8` (256-byte read) and resolve its direct branch/literal references far enough to identify the exact mode predicate and, if needed, the single runtime field it reads.
+- Then read-only validate that specific runtime value or mode result. Do not invoke `IsUGCInfectionMode` remotely.
+- If the result is false, close the friend/foe team-key branch using the already collected PlayerNetwork samples; if true, stop using raw `+0x08` and follow PRI faction ID varID 34.
+- Do not proceed to alive/dead decoding until this branch is settled.
+
+**Supersession:**
+- Phase 21Q's statement that the equivalence between `IsTeammateOfSameFaction` and `IsUGCInfectionMode` remained unproven is superseded by this direct native branch proof.
