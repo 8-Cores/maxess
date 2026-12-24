@@ -1635,3 +1635,70 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Take one compact read-only same-snapshot capture of the active CurrentMatchGame, its GameModeSetting and `EnableDynamicTeamID`, the local PlayerID, and only a few already type-validated PlayerNetwork registry entries' PlayerIDs.
 - Record the UGC static predicate value and IFix state in that same capture (or explicitly preserve the already proven native semantics while checking the current static field).
 - Classify only same-team versus not-same-team. Do not call the latter Hostile until relation semantics establish it; then proceed to the alive/dead discriminator for non-friends. Do not broaden into registry-wide scanning.
+
+
+### 21.20 Phase 21T — relation-dispatch capture in a changed 4v2 match (2026-12-24)
+
+**User-provided match context:**
+- The match/game changed since the earlier capture; the user reports the current sides are four versus two.
+- Treat this as a distinct runtime snapshot. Do not merge pointers, mode values, or player samples from earlier games.
+
+**Runtime identity and mode snapshot:**
+- Target PID = 27293; module base = `0x9114F000`; module-base ioctl `0x803` returned 0.
+- GameFacade GOT slot = `0x9B29F120`; TypeInfo cell = `0x9B536334`; class = `COW.GameFacade`; static_fields = `0xC0433990`.
+- UGC static value = 15; native predicate compares this value with decimal 58 (`0x3A`), so `IsUGCInfectionMode=false` in this snapshot.
+- IFix manager guard = 1; wrapper array length = 154618. The following patch slots were all zero:
+  - GameFacade.IsSameTeam(Player,Player), ID 3003.
+  - GameFacade.IsSameTeam(PlayerID,PlayerID), ID 370.
+  - MatchGame.IsSameTeam(Player,Player), ID 3002.
+  - MatchGame.IsSameTeam(PlayerID,PlayerID), ID 369.
+  - GameFacade.IsLocalTeammate(Player), ID 16659.
+  - GameFacade.IsLocalTeammateIncludeDead(Player), ID 16664.
+- Therefore these six methods were unpatched in this capture; their native fallbacks are the active implementations if called. No target methods were invoked in this probe.
+
+**Current-match and PlayerID facts:**
+- CurrentMatchGame = `0x8183AAA0`, runtime class `COW.GamePlay.HNKEFHNAKNL`.
+- GameModeSetting = `0x5E0A8000`; the probe printed `ENABLE_DYNAMIC_TEAM_ID=805306368` after reading a 32-bit word at offset `+0xAAD`.
+- Important correction: metadata declares `EnableDynamicTeamID` as a one-byte Boolean at `GameModeSetting+0xAAD`. The displayed 32-bit value is `0x30000000`; on little-endian ARM32 the byte at the field's exact address is the low byte, `0x00`. The adjacent bytes caused the misleading decimal output. Re-read this field as `uint8_t` in the next probe and report the neighboring bytes separately only if needed.
+- Match object = `0x81688800`; local Player = `0x77010000`, class `COW.GamePlay.PlayerNetwork`.
+- The 24-byte PlayerID at Match+0x98 exactly matched the bytes at LocalPlayer+0x2E8. Local raw byte at PlayerID+0x08 = `0x01`.
+
+**Registry scan and the missing-player question:**
+- Replication Dictionary = `0x84BFF780`; Entries array = `0x6AE4AA80`; Dictionary count = 31; freeCount = 10; expected active entries = 21; capacity = 37.
+- The scan visited 21 active entries, found 6 objects whose runtime class was exactly `COW.GamePlay.PlayerNetwork`, and had zero Entry-read and class-read failures. The active-entry consistency check passed.
+- Only four PlayerNetwork PlayerIDs were read because the test's explicit four-sample limit was reached. Thus this output does **not** support the theory that the two omitted PlayerNetwork objects were absent due to a server tick: the scan found six, and the read limit stopped the detailed sampling at four. A transient replication update remains a general possibility for any capture, but it is not the explanation demonstrated by this output.
+- Four sampled objects:
+  1. Local player, Entry 15, replication key `0x10`, PlayerID byte +0x08 = `0x01`.
+  2. Entry 16, key `0x12`, byte = `0x02`.
+  3. Entry 17, key `0x13`, byte = `0x02`.
+  4. Entry 18, key `0x14`, byte = `0x01`.
+- Replication keys are registry locators, not semantic team IDs.
+- The samples are consistent with two raw team-key groups, but because the scan found six PlayerNetwork objects and only four IDs were sampled, this is not yet a complete six-player classification. The user's 4v2 match description must not be converted into a claim that the two sampled byte groups map to the sides without reading the remaining two objects and validating the relation implementation.
+- In particular, do not classify byte `0x02` as hostile solely because it differs from the local byte `0x01`; the earlier all-friends match already disproved that shortcut in at least one match context.
+
+**Native method fingerprints captured (32 bytes each):**
+- GameFacade.IsSameTeam(Player,Player), RVA `0x069F014C`.
+- GameFacade.IsSameTeam(PlayerID,PlayerID), RVA `0x069F3254`.
+- MatchGame.IsSameTeam(Player,Player), RVA `0x06BD123C`.
+- MatchGame.IsSameTeam(PlayerID,PlayerID), RVA `0x06BD142C`.
+- GameFacade.IsLocalTeammate(Player), RVA `0x069F0008`.
+- GameFacade.IsLocalTeammateIncludeDead(Player), RVA `0x069F03F8`.
+- Exact 32-byte reads succeeded for all six. These are entry fingerprints only; they do not establish full branch flow, virtual target selection, or return values. No method was invoked.
+
+**Current conclusions:**
+- The UGC gate is false and its relevant IFix wrappers are unpatched in this snapshot, so the ordinary MatchGame team-key path is selected by the already disassembled GameFacade gate.
+- The dynamic-team field's current Boolean value is very likely false from the low byte, but the probe used the wrong width; mark it provisional until a one-byte exact read confirms it.
+- The raw PlayerID byte grouping is not yet a proven Friendly/Hostile classifier. Four of six PlayerNetwork instances were sampled; relation behavior must be resolved from native control flow and, where applicable, the actual virtual dispatch target.
+- The incomplete four-ID sample is explained directly by the configured sample cap, not by observed read failure or evidence of a server-tick omission.
+
+**Next bounded step (Phase 21U):**
+1. Correct the test to read `EnableDynamicTeamID` as exactly one byte at `GameModeSetting+0xAAD`.
+2. Remove the four-player sample cap; enumerate and read the PlayerID at `PlayerNetwork+0x2E8` for all six typed objects in one capture, with per-object exact-read status. Do not expand to unrelated registry classes.
+3. Disassemble the full native bodies of `GameFacade.IsLocalTeammate(Player)` and `GameFacade.IsLocalTeammateIncludeDead(Player)`, plus only the directly called same-team helper(s), using the confirmed unpatched state. Resolve whether they call the GameFacade same-team wrapper, MatchGame virtual slot 99, or another relation path; do not infer this from dump.cs signatures alone.
+4. If a virtual call is present, inspect the runtime vtable slot for the current concrete MatchGame hierarchy and validate the target address against the ELF method body before assigning semantics.
+5. Keep the work read-only; do not remotely invoke target methods. Do not begin alive/dead field decoding until the friend/non-friend relation path is settled.
+
+**Supersession / scope:**
+- This phase supersedes the earlier Phase 21S recommendation to sample only a few PlayerNetwork objects: the changed 4v2 capture found six typed objects, so the next capture must read all six rather than stop at four.
+- It also corrects the interpretation of the prior four-sample cap: the active Dictionary scan itself completed successfully; only detailed PlayerID sampling was capped.
+- Runtime pointers, IFix states, mode values, and player populations are snapshot-specific.
