@@ -1758,3 +1758,47 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession:**
 - This phase corrects the mistaken `0x09F8620C` target label in the earlier probe discussion. The confirmed internal call from `0x09F345B0` is `0x09F1B6F8`.
 - It supplements Phase 21T's request for full native call-flow analysis; it does not supersede the snapshot-specific mode and registry facts recorded there.
+
+
+### 21.22 Phase 21V — expanded relation helper bodies and entry-stub boundaries (2026-12-24)
+
+**Capture provenance:**
+- User-provided output from `relation_semantic_followup_2v2`; target `com.dts.freefireth`, ARM32/ELF32.
+- PID = 27293; module base = `0x9114F000`; `OP_MODULE_BASE=0x803` returned 0.
+- All requested regions were read exactly (160–256 bytes depending on region). The compiler emitted one harmless unused-function warning for `read_exact`; it did not affect execution.
+- Read-only; no target methods invoked and no target memory modified.
+- User corrected the current match context to 2v2 (four players total). Treat it as a new/current match context, not the earlier six-PlayerNetwork capture. This particular code-read probe did not enumerate players.
+
+**Stub/body boundary corrections:**
+- `0x09F2403C` is a branch-table/stub region; the conventional prologue of the body visible in the capture begins at `0x09F2404C` (offset +0x10).
+- `0x09F24040` is an interior address in the same stub region, not an independent semantic function.
+- `0x09F24174` begins in a branch-stub sequence; the conventional prologue visible in the capture begins at `0x09F241A8` (offset +0x34).
+- The capture at `0x09F24194` is also an interior view of this same branch-stub/body sequence, not an independent function.
+- `0x09F23E50` likewise contains literal/stub bytes and branches before the body beginning at `0x09F23E70`; do not treat its first word as an ordinary function instruction.
+- `0x09F23EB8` is an interior entry into the shared dispatch sequence also visible from `0x09F23EBC`; it is not sufficient evidence of a separate relation function.
+
+**New observations at `0x09F1B6F8`:**
+- Exact 256-byte read succeeded.
+- The body loads and compares multiple fields from two structures at offsets including `+0x04/+0x14`, `+0x08/+0x18`, and `+0x0C/+0x1C`, then examines further fields at offsets around `+0x10` and `+0x20`.
+- A later path reaches a call at function offset `+0x98` whose ARM BL target decodes to RVA `0x09F1B698`, which is before the apparent prologue at `0x09F1B6F8`. A backward branch at offset `+0x9C` targets `0x09F1B704`.
+- This is a strong reason to inspect the surrounding code before assigning a function boundary or semantic label. The current 256-byte window alone does not establish whether the earlier target is a shared local helper, an overlapping entry, or a code-layout artifact.
+- The caller region `0x09F345B0` remains confirmed as the source of the call to `0x09F1B6F8` at offset `+0x7C`; argument construction and the exact data-structure meaning are still unresolved.
+
+**Other helper observations:**
+- `0x0979A4BC` has a normal prologue and IFix-style initialization/patch checks before reading through object/structure fields. Its semantic role is unresolved.
+- `0x09772A90` has a normal prologue, reads fields through its input structure, constructs stack arguments, and calls an internal routine at `+0x40`; no semantic label is established.
+- The overlapping windows at `0x09F24028`, `0x09F2403C`, and `0x09F24040` reveal one contiguous dispatch/body region; do not count each RVA as an independent helper.
+
+**Current conclusion:**
+- The call graph is more precisely bounded, but no newly captured body proves Friendly/Hostile semantics or identifies a definitive PlayerID comparison.
+- Do not infer team membership from raw PlayerID byte `+0x08`.
+- Keep alive/dead analysis deferred until the relation comparison and its caller-provided arguments are established.
+
+**Next bounded step:**
+1. Read a contiguous window beginning before `0x09F1B6F8` (at least `0x09F1B680`) to resolve the backward BL target at `0x09F1B698` and the apparent function boundary.
+2. Read the caller around `0x09F34580` so the stack arguments and register setup immediately before its call to `0x09F1B6F8` can be reconstructed.
+3. Keep the probe read-only and limited to these two code windows. Do not scan the player registry or invoke the target methods in this step.
+
+**Supersession:**
+- This phase supersedes the earlier tentative description of `0x09F1B6F8` as a self-contained structured-comparison function. It remains a structured field-comparison path, but its true entry/boundary is unresolved because one branch targets code before the captured prologue.
+- It further clarifies that `0x09F24040`, `0x09F24194`, and `0x09F23EB8` are interior/stub views, not established independent semantic functions.
