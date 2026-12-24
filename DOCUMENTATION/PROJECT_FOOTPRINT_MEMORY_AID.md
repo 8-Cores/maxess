@@ -1458,3 +1458,19 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Phase 21J/21K statements that the match object and local Player still required runtime validation are superseded by Phase 21L.
 - Phase 21K's instruction to require the exact concrete match class `HGLGCJPLLHH` is superseded: require it as an ancestor; the observed concrete derived type is `HNKBFICMINM`.
 - Earlier notes describing the local Player field at `HGLGCJPLLHH + 0x94` as unverified are superseded by Phase 21L runtime evidence.
+
+
+### 21.14 Phase 21N — dynamic-team mode flag runtime-confirmed disabled (2026-12-24)
+
+**User-supplied runtime output from `team_mode_flag_probe`:**
+- Target module base: `0x91148000`.
+- GameFacade GOT slot: `0x9B298120`; TypeInfo cell: `0x9B52F334`; runtime class: `0xE8701F80`, exact `COW.GameFacade`.
+- `CurrentMatchGame = 0x83279550`; runtime derived class `COW.GamePlay.HNKEFHNAKNL`.
+- `m_GameModeSetting = 0x6087E000`; runtime class `COW.GameModeSetting`, identity validated.
+- `EnableDynamicTeamID` at `GameModeSetting + 0xAAD` read as `0`.
+- Result: `TEAM_MODE_FLAG_VALIDATED`; no methods invoked; no target memory modified.
+- In this runtime capture, the dynamic-team-ID branch is disabled. Under the previously disassembled helper behavior, the ordinary team-key helper therefore uses the raw PlayerID byte at `+0x08` (subject to any outer context/mode branch described in the native analysis).
+- This is a runtime snapshot, not a permanent invariant. Recheck after mode/session changes.
+- Do not classify from the byte alone until the per-Player PlayerID getter path and applicable relation path are validated.
+
+**Next bounded step:** inspect the native body of `Player.get_PlayerID()` at RVA `0x6754200` and its return-value construction. Do not guess a Player/PlayerNetwork field offset and do not invoke the getter remotely. After its source is established, read the corresponding 24-byte value from only the already type-validated PlayerNetwork registry entries and compare through the ordinary team relation semantics.
