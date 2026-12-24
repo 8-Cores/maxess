@@ -993,3 +993,52 @@ The length matched on two immediate reads. The header is consistent with a manag
 **Next action:** repeat the same bounded Phase 21C read-only probe with only the slot corrected to `module_base + 0x08151120`. Do not follow the old `0x99299124` value and do not infer any class/static-field layout until the corrected pointer chain is read and checked. If the corrected slot contains a plausible pointer, read its first 16 bytes and only then evaluate the candidate `CurrentGame` and `CurrentMatchGame` fields at +0/+4.
 
 **Evidence boundary:** the failed first attempt is explained by a demonstrable ARM PC-bias arithmetic error, not by evidence that the shared accessor slot is false. The corrected slot remains a candidate pending the next runtime capture.
+
+
+### 21.3 Phase 21C — corrected GOT-to-TypeInfo-cell derivation (2026-12-24)
+
+**Correction — supersedes the candidate RVA in §21.2.** The earlier correction still contained a hexadecimal subtraction error. The user's attempted address 0x99299120 is module_base 0x91148000 + RVA 0x08151120; it is not the address produced by the accessor's PC-relative arithmetic. Its file-backed word is 0xE3510000 (ARM instruction CMP r1,#0), explaining the unusable read.
+
+**Recomputed directly from the exact ARM instructions in the current ELF32 binary:**
+- GameFacade.get_IsCameraMode() RVA 0x069E6278:
+  - LDR r0,[pc,#0x40] at method offset +0x6C reads literal 0x03769E30 from +0xB4.
+  - LDR r0,[pc,r0] is at +0x70; ARM PC for this instruction is +0x78.
+  - Effective image address: 0x069E6278 + 0x78 + 0x03769E30 = 0x0A150120.
+- GameFacade.get_IsEnemyHideByCameraMode() RVA 0x069E6CC8 has the same sequence with literal 0x037693E0:
+  - 0x069E6CC8 + 0x78 + 0x037693E0 = 0x0A150120.
+
+**ELF relocation verification:**
+- Correct GOT slot RVA: 0x0A150120.
+- Its file-backed word is 0x0A3E7334.
+- The ELF .rel.dyn table contains an R_ARM_RELATIVE relocation at target 0x0A150120, addend 0x0A3E7334.
+- Therefore, with the runtime module base observed earlier as 0x91148000, the expected runtime chain is:
+  - GOT slot address: 0x9B299120.
+  - Relocated pointer value / candidate TypeInfo cell address: 0x9B28B334 (base + 0x0A3E7334).
+- The target cell RVA 0x0A3E7334 exactly matches the third-party header's former GameFacade = 0xA3E7334 value. This is now an independently derived TypeInfo-cell candidate, not yet a runtime-confirmed GameFacade class pointer. The cell's on-disk first word is token-shaped (0x20011787); runtime identity must be checked before assigning the class label.
+
+**Offline metadata cross-check (current stored artifacts):**
+- global-metadata.dat begins with the unmodified magic 0xFAB11BAF and version 31; applying the old generator's XOR-0xE8 transform corrupts the header.
+- The stored generate_offline_full.py is not applicable to this target: it rejects ELF32 (requires ELF64), applies the XOR transform, and hardcodes MetadataRegistration VA 0x0A705468, outside this ELF's PT_LOAD ranges.
+- A fresh ELF32 relocation-based parse finds a coherent Il2CppMetadataRegistration candidate at RVA 0x0A09F574. Its seven count/pointer pairs resolve to:
+  - generic classes: 0x6C96 / 0x0A00B148
+  - generic insts: 0x54FB / 0x0A050B78
+  - generic method table: 0xE5FF / 0x01103614
+  - types: 0x19A27 / 0x0A0D9BDC
+  - method specs: 0x20B2F / 0x00F7AFE0
+  - field offsets: 0xAEE4 / 0x0A221950
+  - type-definition sizes: 0xAEE4 / 0x0A24D4E0
+  - following count/pointer words are zero.
+- Current metadata TypeDefIndex 13570 is COW.GameFacade; its byval TypeIndex is 35779. The types-array slot is RVA 0x0A0FCAE8, pointing to Il2CppType RVA 0x0A4C1BE4; the file contains data word 13570, bits 0x00120000 (class type).
+- TypeDefIndex 13578 is COW.MatchGame; its byval TypeIndex is 43176. The types-array slot is RVA 0x0A103E7C, pointing to Il2CppType RVA 0x0A4CF814; the file contains data word 13578, bits 0x00120000.
+- Important layout nuance: in modern IL2CPP metadata initialization, an Il2CppType's class-index data can be converted to an Il2CppMetadataTypeHandle (pointer to the TypeDefinition record), not directly to an Il2CppClass*. Do not mistake this handle for the class object. The runtime test below instead checks the accessor-derived cell and validates the resulting class name/namespace.
+
+**Next bounded runtime test — gamefacade_accessor_cell_probe.c:**
+1. Read base + 0x0A150120 using the verified /dev/phmeop ABI (OP_MODULE_BASE=0x803, OP_READ_MEM=0x801).
+2. Confirm whether it returns base + 0x0A3E7334.
+3. Read the 32-bit value stored at that cell. If it is a valid class pointer, read the class header and verify name GameFacade and namespace COW; if it remains a token, report it as uninitialized rather than dereferencing it.
+4. Only after class identity is exact, read the candidate Il2CppClass.static_fields pointer at +0x5C, then the two declared static values at +0x0 (CurrentGame) and +0x4 (CurrentMatchGame).
+5. If CurrentMatchGame is non-null, read only the already established MatchGame fields +0x50,+0x54,+0x6C,+0x70,+0x74,+0x78. Do not traverse dictionary internals in this test.
+
+The class-layout candidate static_fields +0x5C is consistent with a 32-bit Unity 2022.3 Il2CppClass layout, but the runtime class name/namespace check is the acceptance gate. This test is read-only and compiled locally; user runtime output is still pending.
+
+**Evidence boundary:** the GOT slot and relocation target are statically established from the current ELF. The target cell's runtime value, exact class identity, static_fields pointer, and CurrentMatchGame contents are not yet confirmed. The old RVA 0x08151120 and runtime address 0x99299120 are rejected; do not reuse them.
