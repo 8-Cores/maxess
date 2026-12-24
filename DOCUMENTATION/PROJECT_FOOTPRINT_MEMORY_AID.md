@@ -1400,3 +1400,61 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Evidence boundary:**
 - Phase 21K is offline native disassembly plus metadata cross-check; it adds no new runtime read of CurrentMatchGame's class hierarchy, match object, local Player, or PlayerID.
 - No target methods were invoked and no target memory was modified.
+
+
+### 21.12 Phase 21L — latest runtime local-player chain is fully validated (2026-12-24)
+
+**Runtime evidence — user-supplied `current_match_local_player_probe_v2` output:**
+- `GameFacade` class: `0xE8701F80`, exact identity `COW.GameFacade`.
+- `static_fields`: `0xC0426990`.
+- `CurrentMatchGame`: `0x83279550`; it is a derived runtime class `COW.GamePlay.HNKEFHNAKNL`, whose hierarchy explicitly contains `COW.MatchGame`.
+- `m_Match`: `0x5DF57800`; concrete runtime class `COW.GamePlay.HNKBFICMINM`, whose hierarchy explicitly contains `COW.GamePlay.HGLGCJPLLHH`.
+- Local Player: `0x83203000`; exact runtime class `COW.GamePlay.PlayerNetwork`, whose hierarchy explicitly contains `COW.GamePlay.Player`.
+- The 24-byte PlayerID value at `m_Match + 0x98` was read exactly:
+  - +0x00 uint32 = `0x01000002`
+  - +0x04 uint32 = `0x00000002`
+  - +0x08 byte = `0x01`
+  - +0x09 byte = `0x02`
+  - +0x10 uint64 = `0x0000000000000004`
+- Result: `LOCAL_PLAYER_CHAIN_VALIDATED`.
+- This directly supersedes the older Phase 21J/21K uncertainty about validating the match object and local Player. It also corrects the old requirement to demand the exact class name `HGLGCJPLLHH`: validate the hierarchy contains that ancestor; derived concrete class `HNKBFICMINM` is valid.
+- This confirms the local identity path for this capture only. It does not yet establish the PlayerID storage/access path for every registry PlayerNetwork entry, nor any friend/foe result.
+- No target methods were invoked and no target memory was modified.
+
+### 21.13 Phase 21M — PlayerID and dynamic-team branch narrowed from dump.cs (2026-12-24)
+
+**Metadata cross-checks from the matching TH ARM32 dump.cs:**
+- `COW.GamePlay.Player`, TypeDefIndex 34147, declares `get_PlayerID()` at RVA `0x6754200`, virtual Slot 100, returning `HMGPJFPFGNN`.
+- `PlayerNetwork` (TypeDefIndex 34713) directly derives from `Player`; therefore registry objects already validated as `PlayerNetwork` are eligible for the inherited Player contract. The metadata alone does not prove whether PlayerNetwork overrides Slot 100.
+- The visible Player fields begin at object offset `+0x58`; AttackableEntity contributes fields at `+0x50` and `+0x54`. No PlayerID field was identified in the inspected Player field block. Do not guess a PlayerID offset in PlayerNetwork.
+- `HMGPJFPFGNN` is a 24-byte value type with fields:
+  - uint32 at +0x00;
+  - uint32 at +0x04;
+  - byte at +0x08;
+  - byte at +0x09;
+  - ulong at +0x10.
+- `HMGPJFPFGNN.HGJLEHELHNL()` remains the helper at RVA `0x78D27A0`; its role in ordinary team comparison was already established by native callgraph work.
+- `GameModeSetting.EnableDynamicTeamID` is a bool at offset `+0xAAD`. This metadata offset is confirmed, but its value has not yet been read from the current runtime's `MatchGame.m_GameModeSetting` object.
+- When dynamic team IDs are enabled and the relevant context guard passes, the helper uses `GNFCCFLANDF.OKKGOFFDDKH(PlayerID)` (RVA `0x75AC5CC`), backed by the PlayerID-to-byte dictionary at `GNFCCFLANDF + 0x210`. If the dynamic lookup is entered and the key is absent, the helper returns 255; it does not fall back to the raw PlayerID byte.
+- When dynamic IDs are disabled, or the outer context guard fails, the helper returns the raw PlayerID byte at +0x08.
+- Therefore **PlayerID byte +0x08 is not yet a safe universal team key**. The runtime setting and dynamic lookup branch must be resolved before using that byte for classification.
+- Ordinary MatchGame team comparison compares the helper's returned bytes. The earlier IFix snapshot showed the relevant helper and IsSameTeam patch slots unpatched, but that state is snapshot-specific and must not be silently generalized to a later runtime.
+- Faction-mode relation remains a separate branch: `Player.get_FactionId()` reads PRI varID 34, and `GameFacade.IsSameFaction` compares it. Do not conflate faction mode with the ordinary dynamic-team-key path.
+
+**Next bounded objective-aligned step:**
+1. Disassemble Player.get_PlayerID at RVA `0x6754200` and trace the actual PlayerID source/return convention; check whether PlayerNetwork overrides virtual Slot 100 before reading any candidate field from registry entries.
+2. Read-only validate the current `MatchGame.m_GameModeSetting` pointer and its runtime class, then read only the confirmed bool at `+0xAAD`.
+3. If dynamic mode is enabled, resolve the active `GNFCCFLANDF` object from the already-known MatchGame hierarchy and inspect only the relevant PlayerID-keyed dictionary path. Do not substitute raw +0x08.
+4. Only after those gates, compare the local PlayerID with a small number of already type-validated PlayerNetwork registry entries using the established team relation semantics.
+5. Keep alive/dead classification deferred until friend/foe identity is proven.
+
+**Evidence boundary:**
+- Phase 21M is metadata inspection plus previously established native semantics; no new runtime value for `EnableDynamicTeamID` was captured here.
+- No per-entry PlayerID was decoded from a registry PlayerNetwork object in this phase.
+- No team relation output, alive/dead state, or player position was inferred.
+- No target methods were invoked and no target memory was modified.
+
+**Supersession notes:**
+- Phase 21J/21K statements that the match object and local Player still required runtime validation are superseded by Phase 21L.
+- Phase 21K's instruction to require the exact concrete match class `HGLGCJPLLHH` is superseded: require it as an ancestor; the observed concrete derived type is `HNKBFICMINM`.
+- Earlier notes describing the local Player field at `HGLGCJPLLHH + 0x94` as unverified are superseded by Phase 21L runtime evidence.
