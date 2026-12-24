@@ -825,3 +825,41 @@ Accept the probe only if:
 - the output includes PID, module map, load bias, and per-method RVA/VA/bytes.
 
 Any failure is a diagnostic result, not permission to guess another offset. After a successful capture, compare the byte fingerprints against the exact matching ELF build before designing a second test for IFix activation or the dynamic-team setting.
+
+
+### 20.5 Phase 20B — IFix manager chain and wrapper-array discovery (2026-12-24)
+
+**Driver ABI clarification:** the runtime test used the module-base interface from the reviewed MemKernel driver source:
+- device: `/dev/phmeop`
+- read-memory ioctl: `OP_READ_MEM = 0x801`
+- module-base ioctl: `OP_MODULE_BASE = 0x803`
+- `ModuleBase { pid_t pid; char *name; uintptr_t base; }`
+
+The reviewed source defines `OP_MODULE_BASE=0x803`; it does not define `OP_MODULE_MAPS=0x804`. Therefore §20.2's prior reference to `OP_MODULE_MAPS=0x804` is not validated for this driver source and must not be used as an assumed ABI. The runtime result below confirms that ioctl 0x803 works in the user's installed driver; it does not establish that every installed driver build has identical source.
+
+**Runtime result supplied by user — `ifix_runtime_array_probe`:**
+- Target process discovery succeeded: PID `32004`, package `com.dts.freefireth`.
+- `OP_MODULE_BASE=0x803` returned 0.
+- Module basename: `libil2cpp.so`.
+- Returned module base: `0x91148000`.
+- Fingerprint at `base + 0x883B5F8`: `70 40 2D E9`, matching `WrappersManagerImpl.IsPatched(int)`.
+- Result: `MODULE_BASE_CONFIRMED_BY_FINGERPRINT`.
+- IFix initialization bytes/flags: `IsPatched init=1`, `GetPatch init=1`.
+- Static global slot: address `0x9b354f34`, value `0x9b52ff04`.
+- Manager object candidate: `0xc9b6d460`.
+- Manager field `+0x74`: `0x00000001`.
+- Manager field `+0x5C`: `0xc9e58df8`.
+- Dereferenced patch-array candidate: `0x85d99000`.
+- Value at candidate array `+0x0C`: `148776`.
+- The probe stopped with `ARRAY_LENGTH_IMPLAUSIBLE` due to its own conservative cap.
+
+**Interpretation correction:** do not treat 148,776 as invalid merely because it exceeds the probe's arbitrary cap. The inspected ARM32 native code reads the array length at `+0x0C` and indexes a 32-bit element at `+0x10 + id*4`; the six known patch IDs (367, 368, 369, 370, 3002, 3003) are all below 148,776. The length is therefore structurally possible. It is not yet independently validated as the intended wrapper array, and no patch activation result has been established.
+
+**Next bounded test — Phase 20C:** keep the same proven PID/module-base/read-memory driver path and perform read-only validation of the candidate array:
+1. Read the array header fields at `+0x00`, `+0x04`, `+0x08`, and `+0x0C` (where readable and meaningful for the IL2CPP array layout).
+2. Confirm `max_length=148776` is stable across two immediate reads.
+3. Read only the six known wrapper-array entries at indices `0xBBB`, `0x172`, `0xBBA`, `0x171`, `0x16F`, and `0x170`, using `array + 0x10 + index*4`.
+4. Print each index, element address, raw 32-bit pointer value, and read return code. Do not call any target method, write memory, or infer activation from init flags.
+5. If an entry is nonzero, treat it only as evidence that the corresponding array slot contains a non-null pointer. If zero, treat it as an empty slot at this instant. Do not label a patch active until the relationship between this array and `IsPatched(id)` is independently validated; the native `IsPatched` method has an additional manager guard and bounds logic.
+
+**Evidence boundary:** this test can validate the candidate wrapper-array layout and inspect the six relevant slots. It cannot establish what the pointed-to wrapper does, prove the runtime result of team comparison, or establish that a patch is behaviorally active. The next parent-objective step remains resolving the runtime team-key path, not broad IFix enumeration.
