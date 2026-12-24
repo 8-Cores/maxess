@@ -1042,3 +1042,90 @@ The length matched on two immediate reads. The header is consistent with a manag
 The class-layout candidate static_fields +0x5C is consistent with a 32-bit Unity 2022.3 Il2CppClass layout, but the runtime class name/namespace check is the acceptance gate. This test is read-only and compiled locally; user runtime output is still pending.
 
 **Evidence boundary:** the GOT slot and relocation target are statically established from the current ELF. The target cell's runtime value, exact class identity, static_fields pointer, and CurrentMatchGame contents are not yet confirmed. The old RVA 0x08151120 and runtime address 0x99299120 are rejected; do not reuse them.
+
+
+### 21.4 Phase 21D — GameFacade runtime chain and replication-dictionary header capture (2026-12-24)
+
+**Runtime capture A — `gamefacade_accessor_cell_probe` (user-supplied):**
+- Target: `com.dts.freefireth`, ARM32 / ELF32; PID `32004`; module base `0x91148000`.
+- `OP_MODULE_BASE=0x803` returned 0.
+- Correct accessor-derived GOT slot RVA: `0x0A150120`; runtime address: `0x9B298120`.
+- GOT slot value: `0x9B52F334`, equal to module base + TypeInfo-cell RVA `0x0A3E7334`.
+- The TypeInfo cell at `0x9B52F334` contained runtime class pointer `0xE8701F80`.
+- Reading the class header returned 128 bytes. Name pointer at class + `0x08` resolved to `GameFacade`; namespace pointer at + `0x0C` resolved to `COW`.
+- **Runtime class identity confirmed:** `COW.GameFacade` at `0xE8701F80`.
+- The earlier probe's first output showed the same class pointer and namespace, but reported the name unreadable due to the earlier string/header interpretation. The dedicated header capture resolved this: both strings are readable and exact.
+- Address arithmetic correction: `0x91148000 + 0x0A150120 = 0x9B298120`. Do not use the erroneous `0x9B299120` from earlier assistant arithmetic. The user's second probe read `0x9B298120` and confirmed the correct target. Its label “PREVIOUS_GOT_ADDRESS” referred to `0x9B297120` due to the test's relative constant; preserve raw addresses rather than trusting that label.
+
+**Runtime capture B — `gamefacade_static_fields_probe` (user-supplied):**
+- Revalidated GOT slot `0x9B298120` → `0x9B52F334` → class pointer `0xE8701F80`.
+- Revalidated exact class name `GameFacade` and namespace `COW`.
+- Runtime `Il2CppClass.static_fields` candidate at class + `0x5C` was `0xC0426990`; read returned exactly 4 bytes.
+- Static fields:
+  - `CurrentGame` at static offset `+0x0` = `0x83829000`.
+  - `CurrentMatchGame` at static offset `+0x4` = `0x83829000`.
+- Both static values were equal in this one runtime snapshot. This is an observed equality, not evidence that the two fields are aliases in all states.
+- The object at `0x83829000` was traversed only through known MatchGame field offsets; each read returned exactly 4 bytes:
+  - `m_Match`, object + `0x50` = `0x5DF57800`.
+  - `m_GameModeSetting`, + `0x54` = `0x6173B000`.
+  - `m_ReplicationEntitis`, + `0x6C` = `0x8667A3F0`.
+  - `m_LReplicationEntitis`, + `0x70` = `0x8667A3C0`.
+  - `m_GRIDataPool`, + `0x74` = `0x836A3F90`.
+  - `m_CameraControllerManager`, + `0x78` = `0xB65A0A80`.
+- **Result:** the GameFacade class → static_fields → CurrentMatchGame → MatchGame fields chain is runtime-confirmed for this capture. The two dictionary object pointers are now confirmed runtime values, not merely dump-derived offsets.
+
+**Runtime capture C — `replication_dictionary_header_probe` (user-supplied):**
+- All upstream guards passed again:
+  - module base `0x91148000`;
+  - GOT value `0x9B52F334`;
+  - class pointer `0xE8701F80`;
+  - static_fields `0xC0426990`;
+  - CurrentMatchGame `0x83829000`;
+  - `m_ReplicationEntitis` `0x8667A3F0`;
+  - `m_LReplicationEntitis` `0x8667A3C0`.
+- Both dictionary headers were read exactly: 96 bytes each.
+
+Raw `m_ReplicationEntitis` (`0x8667A3F0`):
+| Object offset | 32-bit value |
+|---:|---:|
+| +0x00 | `0x7C744660` |
+| +0x04 | `0x00000000` |
+| +0x08 | `0x6D183930` |
+| +0x0C | `0x6C060A80` |
+| +0x10 | `0x00000017` (23) |
+| +0x14 | `0xFFFFFFFF` |
+| +0x18 | `0x00000000` |
+| +0x1C | `0x00000017` (23) |
+| +0x20–+0x2C | all zero |
+| +0x30 | `0x7C79B760` |
+| +0x34–+0x5C | all zero |
+
+Raw `m_LReplicationEntitis` (`0x8667A3C0`):
+| Object offset | 32-bit value |
+|---:|---:|
+| +0x00 | `0x7C7448A0` |
+| +0x04–+0x2C | all zero |
+| +0x30 | `0x7C744660` |
+| +0x34 | `0x00000000` |
+| +0x38 | `0x6D183930` |
+| +0x3C | `0x6C060A80` |
+| +0x40 | `0x00000017` (23) |
+| +0x44 | `0xFFFFFFFF` |
+| +0x48 | `0x00000000` |
+| +0x4C | `0x00000017` (23) |
+| +0x50–+0x5C | all zero |
+
+**Confirmed observations versus hypotheses:**
+- Confirmed: the two runtime dictionary object addresses are distinct, and each 96-byte header read succeeded.
+- Confirmed: the 32-bit value `0x7C744660` occurs at replication dictionary + `0x00` and local-replication dictionary + `0x30`.
+- Confirmed: the pair `0x6D183930` / `0x6C060A80` appears at replication dictionary + `0x08/+0x0C` and local-replication dictionary + `0x38/+0x3C`.
+- Confirmed: the integer 23 appears at replication dictionary + `0x10` and + `0x1C`, and at local-replication dictionary + `0x40` and + `0x4C`. `0xFFFFFFFF` appears at replication + `0x14` and local + `0x44`.
+- Confirmed: the local dictionary appears to contain a shifted/repeated internal substructure beginning at + `0x30), whose first word matches replication dictionary + `0x00`. This is an observed byte-layout relationship only.
+- Hypothesis only: the repeated values may represent shared backing storage, an internal map/dictionary object, buckets/entries arrays, or related generic collection state. Do not assign these meanings from pointer-shaped values or the number 23 alone.
+- Not established: exact managed runtime type/layout of either dictionary; whether 23 is Count, capacity, bucket count, or another field; the meaning of `0xFFFFFFFF`; the semantics of + `0x30`; the backing-array element layout; whether dictionary values are Player instances; or whether all replication entities are players.
+- `m_ReplicationEntitis` remains metadata-typed as `Dictionary<uint, ReplicationEntity>`; it is a heterogeneous replication registry. Any later player classification must validate the concrete runtime class/type of each value before treating it as Player.
+- `m_LReplicationEntitis` remains a separate `Dictionary<uint, LReplicationEntity>` registry; do not merge the two registries or assume identical element/value layouts.
+
+**Phase 21D status:** GameFacade static storage and both MatchGame registry object pointers are runtime-confirmed. Dictionary internal layout and contents remain unresolved. No player/friend classification has yet been proven.
+
+**Next bounded step:** resolve the exact runtime dictionary implementation/type and its backing storage layout from this target's existing metadata/native implementation, then perform one bounded read-only validation of the relevant internal pointers and array headers. Do not enumerate arbitrary addresses or assume standard .NET field offsets without confirming this Unity/IL2CPP build's concrete generic layout. Only after the backing entries are structurally validated should a small number of values be checked for their actual runtime type; stop before broad registry enumeration. The parent objective remains filtering friend entities from non-friend entities and later distinguishing alive/dead state, not mapping every entity family.
