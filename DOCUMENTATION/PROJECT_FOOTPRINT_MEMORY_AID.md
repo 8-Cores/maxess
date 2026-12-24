@@ -793,7 +793,7 @@ No detached fragments, manual edits, or unstated prerequisites. Keep the source,
 
 - Confirm package, ELF class, machine, module build identity, and target ABI from current project evidence before choosing RVAs or ELF structures.
 - The current project target is `com.dts.freefireth`, with ARMv7 ELF32 `libil2cpp.so`. Do not reuse `com.dts.freefiremax`, ELF64, or AArch64 assumptions from unrelated examples.
-- Reuse `/dev/phmeop`, `OP_READ_MEM=0x801`, and `OP_MODULE_MAPS=0x804` only as the currently documented driver interface; fail explicitly if the device/ioctl ABI is unavailable. Do not silently substitute another memory-reading mechanism.
+- Reuse `/dev/phmeop`, `OP_READ_MEM=0x801`, and `OP_MODULE_BASE=0x803` only as the currently documented driver interface; fail explicitly if the device/ioctl ABI is unavailable. Do not silently substitute another memory-reading mechanism.
 - Validate the process and module mappings, derive load bias from ELF32 PT_LOAD segments and matching file offsets, and check each requested RVA is mapped before reading.
 - Read-only by default. No writes, patches, hooks, or state mutation unless a separate test explicitly requires and justifies them.
 - Every test must state its exact evidence boundary: what it proves, what it cannot prove, and what runtime inputs are still missing.
@@ -930,3 +930,41 @@ The length matched on two immediate reads. The header is consistent with a manag
 **Next bounded objective step:** move back to entity classification. Establish a controlled runtime sample containing the local Player, the three other same-team players, and at least one known non-teammate, then resolve their actual Player objects through the MatchGame replication-entity registry. For each resolved Player, capture its PlayerID value and derived team-key byte using the already mapped native helper semantics; compare keys for the four teammates and the non-teammate. Do not call the native helper or invoke game methods from an external process. First identify and validate the Player object / PlayerID field chain from existing metadata and native code, then read the values through the existing read-only driver. This directly tests the non-patched ordinary team-key classifier needed to exclude friends before spatial representation.
 
 **Evidence boundary:** the IFix snapshot removes the six listed wrappers as an explanation for the captured team-comparison/key-generation paths. It does not yet prove the active mode's `EnableDynamicTeamID` value, the actual PlayerID bytes, the active MatchGame subclass, or the runtime population of the replication dictionary.
+
+
+### 21.1 Phase 21A/21B — GameFacade accessor fingerprint and static-storage route (2026-12-24)
+
+**Phase 21A runtime capture — `gamefacade_static_ref_dump`:**
+- Target process discovery succeeded: `com.dts.freefireth`, PID `32004`.
+- `libil2cpp.so` map count: 23.
+- `OP_MODULE_BASE=0x803` returned 0; module base `0x91148000`.
+- Both requested method reads returned exactly 128 bytes:
+  - `GameFacade.IsSameTeam(Player,Player)`, RVA `0x069F014C`, VA `0x97B3814C`.
+  - `GameFacade.IsSameTeam(PlayerID,PlayerID)`, RVA `0x069F3254`, VA `0x97B3B254`.
+- This capture confirmed the method fingerprints are readable at the expected RVAs. It did not by itself identify the static-fields pointer or `CurrentMatchGame`; the methods include IFix checks and additional branches, so no static address was inferred from them.
+
+**Phase 21B runtime capture — `gamefacade_accessor_probe`:**
+- Target process discovery succeeded: PID `32004`; module base remained `0x91148000`.
+- Three 192-byte reads returned exact lengths:
+  - `GameFacade.get_IsCameraMode()`, RVA `0x069E6278`, VA `0x97B2E278`.
+  - `GameFacade.get_IsEnemyHideByCameraMode()`, RVA `0x069E6CC8`, VA `0x97B2ECC8`.
+  - `GameFacade.CurretOnlineMatchClient()`, RVA `0x069FBC74`, VA `0x97B43C74`.
+- The first two getters share the same initial static-initialization/access pattern. Their PC-relative literal pools contain:
+  - getter `get_IsCameraMode`: word at method offset `+0xB8` = `0x03769E30`;
+  - getter `get_IsEnemyHideByCameraMode`: word at method offset `+0xB8` = `0x037693E0`.
+- For each getter, the instruction at method offset `+0x74` is `LDR r0,[pc,r0]`; ARM32 PC is instruction address + 8. The calculated effective address is identical:
+  - first: `0x97B2E278 + 0x7C + 0x03769E30 = 0x9B299124`;
+  - second: `0x97B2ECC8 + 0x7C + 0x037693E0 = 0x9B299124`.
+- Thus both independent accessors reference the same absolute global slot at `0x9B299124`. This is a strong candidate for a shared GameFacade static-storage indirection, but its runtime contents and exact pointer semantics have not yet been read. Do not yet label it the `CurrentMatchGame` pointer.
+- The third method is a separate accessor and its captured 192-byte window does not include its later literal pool; no address inference is recorded for it.
+
+**Metadata anchor:** `GameFacade.CurrentGame` is static offset `0x0`, and `GameFacade.CurrentMatchGame` is static offset `0x4` (TypeDefIndex 13570). `MatchGame.m_ReplicationEntitis` is instance offset `+0x6C`; `m_LReplicationEntitis` is `+0x70`; `m_GRIDataPool` is `+0x74`; `m_CameraControllerManager` is `+0x78` (TypeDefIndex 13578). These metadata offsets are not runtime addresses.
+
+**Next bounded test — Phase 21C:**
+1. Read the 32-bit word at global slot `0x9B299124`.
+2. If nonzero and plausibly mapped, read a small bounded block (16 bytes) at the returned pointer, treating it only as a candidate static-fields block.
+3. Decode candidate static fields at offsets `+0x0` and `+0x4` as `CurrentGame` and `CurrentMatchGame` respectively, but report raw values and read return codes before assigning semantic labels.
+4. If the +4 candidate is nonzero, read only its object header and known MatchGame fields at `+0x50`, `+0x54`, `+0x6C`, `+0x70`, `+0x74`, and `+0x78`. Do not traverse dictionary internals yet.
+5. Cross-check the candidate pointer chain against the getter's observed dereference sequence and the expected MatchGame field pattern. If it fails, report the chain as unresolved rather than following arbitrary pointers.
+
+**Evidence boundary:** Phase 21A/21B establishes a repeatable global-slot address used by two GameFacade accessors and provides a testable route to the static storage. It does not yet prove the slot contains the GameFacade static-fields pointer or that offset +4 yields a valid MatchGame object. Phase 21C is intended to settle that exact question with bounded read-only reads.
