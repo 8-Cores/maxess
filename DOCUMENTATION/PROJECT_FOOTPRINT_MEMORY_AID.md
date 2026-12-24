@@ -1351,3 +1351,52 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - Inspect the exact ARM instructions and relocation at the expected-class reference site in `CurrentLocalPlayer()` and trace the actual load sequence, preserving ARM/Thumb state and literal-pool PC arithmetic.
 - Add a small read-only diagnostic for the expected GOT slot, target cell, and a few aligned words around the referenced runtime address; do not dereference `0xA0007BBB` as a class pointer.
 - Resolve the reference type/encoding from native instructions and metadata before continuing the object chain. Keep all other previously validated addresses as snapshot-specific only.
+
+
+### 21.11 Phase 21K — goal-directed ARM disassembly identifies a cleaner local-match path (2026-12-24)
+
+**Artifact identity:**
+- Offline disassembly was performed against `/mnt/data/ff_current/libil2cpp.so`.
+- ELF32 ARM, Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`; this matches the target artifact identity already recorded for this project.
+
+**A. `GameFacade.CurrentLocalPlayer()` — RVA `0x069EF430`:**
+- The method's native fallback first resolves `GameFacade.CurrentGame` from static_fields offset `+0x00`.
+- It then performs a runtime type-hierarchy compatibility check against a class reference loaded through:
+  - GOT slot RVA `0x0A155160`;
+  - relocation addend `0x0A478FE4`;
+  - runtime GOT slot address at the previously observed bias: `0x9B29D160`;
+  - runtime target cell address: `0x9B5C0FE4`.
+- The code loads the 32-bit word at that cell and compares it directly against `CurrentGame.class->typeHierarchy[expectedDepth-1]`. Thus the native instruction sequence expects that loaded word to be the expected class pointer used by the hierarchy test.
+- The user runtime probe observed cell contents `0xA0007BBB`, which is not 4-byte aligned and has not been reconciled with a normal `Il2CppClass*`. Do not decode it speculatively or dereference it as a class header.
+- Metadata independently declares `GameFacade.CurrentGame` as `BaseGame` and `GameFacade.CurrentMatchGame` as `MatchGame`. `COWGameBase : BaseGame`; `MatchGame : COWGameBase`. This makes the BaseGame guard consistent with the declared static type, but does not resolve the runtime cell encoding/value.
+- After the type guard, the method calls `MatchGame.GetMatch()` (RVA `0x06BC38EC`), whose unpatched native fallback returns `this + 0x50`; then calls `HGLGCJPLLHH.GMHLCAIBAPK()` (RVA `0x06B337D0`), whose unpatched native fallback returns `this + 0x94` (Player).
+- The accessor's IFix ID 472 was observed unpatched in the prior runtime capture. Its code was disassembled, not invoked.
+
+**B. Goal-directed pivot: use the dedicated `CurrentMatchGame` static field instead of resolving the BaseGame guard:**
+- `GameFacade.CurrentMatchGame` is explicitly declared as `MatchGame` at static_fields offset `+0x04`; this is more specific than `CurrentGame : BaseGame`.
+- The latest runtime capture read both static fields as `0x83279550`, non-null and equal. This equality is a snapshot observation, not a permanent invariant.
+- Therefore the next bounded read-only validation should start from `static_fields + 0x04`, not from `CurrentGame + 0x00` and not from the unresolved BaseGame TypeInfo cell.
+- Read the object class pointer from CurrentMatchGame, enumerate its bounded runtime typeHierarchy names, and require an exact `COW.MatchGame` ancestor before reading its `m_Match` field at `+0x50`.
+- Then validate the match object class as `COW.GamePlay.HGLGCJPLLHH`; only then read its local Player reference at `+0x94` and inline PlayerID value at `+0x98`.
+- This path is directly supported by the metadata-typed static field and already-established offsets; it avoids the unresolved BaseGame TypeInfo cell without weakening object/class validation.
+
+**C. Team relation path — `GameFacade.IsLocalTeammate(Player)`, RVA `0x069F0008`:**
+- Native code contains IFix check ID `0x4113` (16659). Its patch state has not been checked in the current runtime snapshot.
+- In the native fallback, the function uses a candidate local/observer player path and ultimately branches to `GameFacade.IsSameTeam(Player,Player)` at RVA `0x069F014C`. A separate path also references `GameFacade.GetLocalPlayerOrObServer()` (RVA `0x069EC620`) and `GetViewingDeadGhostOwnerPlayer()` (RVA `0x069F0584`).
+- This is a useful semantic confirmation that the codebase has a local-teammate predicate layered over the established IsSameTeam relation. However, because this method is IFix-patchable and its runtime patch state is unknown, do not treat its native fallback as the active runtime behavior until ID 16659 is checked.
+- `GameFacade.IsLocalTeammateIncludeDead(Player)`, RVA `0x069F03F8`, has IFix ID `0x4118` (16664). Its runtime patch state is also unknown. Do not conflate it with ordinary team identity or use it as an alive/dead field decoder.
+- The already-checked IsSameTeam patch IDs remain the more defensible relation path for the captured runtime: GameFacade Player overload ID 3003 and MatchGame Player overload ID 3002 were zero/unpatched in Phase 20C. Recheck only if the runtime snapshot changes.
+
+**D. Why this advances the parent goal:**
+- The shortest reliable path to classifying registry players is now:
+  1. Resolve local match through `CurrentMatchGame` (+0x04).
+  2. Validate its runtime class hierarchy includes `COW.MatchGame`.
+  3. Resolve `m_Match` (+0x50) and validate `HGLGCJPLLHH`.
+  4. Resolve the local Player (+0x94) and PlayerID (+0x98).
+  5. Compare only a small sample of already-confirmed `PlayerNetwork : Player` registry entries against the local identity using the established team relation semantics.
+- Do not infer teams from replication dictionary keys, Entry indices, or PlayerNetwork class names.
+- Alive/dead state remains deferred until local identity and friend/foe relation are validated.
+
+**Evidence boundary:**
+- Phase 21K is offline native disassembly plus metadata cross-check; it adds no new runtime read of CurrentMatchGame's class hierarchy, match object, local Player, or PlayerID.
+- No target methods were invoked and no target memory was modified.
