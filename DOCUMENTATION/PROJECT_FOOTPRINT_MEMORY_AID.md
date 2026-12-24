@@ -1802,3 +1802,42 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession:**
 - This phase supersedes the earlier tentative description of `0x09F1B6F8` as a self-contained structured-comparison function. It remains a structured field-comparison path, but its true entry/boundary is unresolved because one branch targets code before the captured prologue.
 - It further clarifies that `0x09F24040`, `0x09F24194`, and `0x09F23EB8` are interior/stub views, not established independent semantic functions.
+
+
+### 21.23 Phase 21W — preceding code and caller argument-flow capture (2026-12-24)
+
+**Capture provenance:**
+- User-provided output from `relation_argument_flow_probe`; target `com.dts.freefireth`, ARM32/ELF32.
+- PID = 27293; module base = `0x9114F000`; module-base ioctl `0x803` returned 0.
+- Exact read of 384 bytes at RVA `0x09F1B680` and 320 bytes at RVA `0x09F34570`.
+- Read-only; no target methods invoked and no target memory modified.
+- Current match context explicitly corrected by user to 2v2 (four players). This code-only probe did not enumerate or classify those four players.
+
+**Boundary around `0x09F1B6F8`:**
+- The 384-byte window shows code preceding the previously captured prologue at RVA `0x09F1B6F8`.
+- A preceding routine begins around RVA `0x09F1B698`; its instructions access fields through pointers and include a backward conditional branch within the preceding code.
+- The body at `0x09F1B6F8` is therefore a distinct visible entry after the preceding routine's epilogue/branch region, but one of its calls at offset `+0x98` targets RVA `0x09F1B6B8`, inside that preceding code window. Do not label this as an ordinary external function call until the overlapping/control-flow boundary is resolved.
+- The earlier observation remains: `0x09F1B6F8` loads and compares several fields from two structures, including offsets `+0x04/+0x14`, `+0x08/+0x18`, `+0x0C/+0x1C`, and further fields. This suggests structured comparison, but does not identify the structure type or relation semantics.
+
+**Caller setup at `0x09F34570`:**
+- The 320-byte window contains a caller body beginning at RVA `0x09F345B4` (after preceding branch/stub material).
+- The caller constructs a stack argument block using multiple stores at SP-relative offsets, including `+0x08`, `+0x0C`, `+0x10`, `+0x14`, `+0x18`, `+0x1C`, `+0x20`, `+0x24), and `+0x28).
+- It loads values from a structure pointed to by a preserved register (including loads at offsets `+0x30` and `+0x34`) and copies them into the stack argument block.
+- At RVA `0x09F3462C` (caller-relative offset `+0x78` from entry `0x09F345B4`), the instruction bytes `31 9C FF EB` issue a BL to `0x09F1B6F8`. Immediately before this call, the code moves a preserved register into `r0`; the stack argument block has already been prepared.
+- After the call, the caller compares returned values against fields/stack values and later performs an indirect call through a register. The exact prototype and semantic role are not yet established.
+- Therefore the target is not simply called with two obvious Player pointers. The caller prepares a structured stack block and a preserved-register argument; do not equate its fields with PlayerID without further data-flow proof.
+
+**Current conclusion and limits:**
+- The new capture explains why reading only the target body was insufficient: the call is embedded in a higher-level routine that constructs a multi-field argument block and subsequently consumes the result.
+- It strengthens the hypothesis that `0x09F1B6F8` participates in a structured comparison, but does not prove that it is the final Friendly/Hostile predicate.
+- No runtime return values, object identities, or team labels were obtained.
+- The 2v2 user-provided match context means exactly four players are expected in the current match, but this code capture alone provides no evidence about their relation values.
+
+**Next bounded step:**
+1. Capture the complete caller body from `0x09F345B4` through at least `0x09F34720` (or the next clear epilogue) so the post-call comparisons and indirect call target can be decoded without truncation.
+2. Capture the exact branch/call target around `0x09F1B6B8` with a small contiguous window, to determine whether the backward target is a shared local block or overlapping function code.
+3. Do not expand into a registry scan or invoke the target method. Keep the next test read-only and limited to these code regions.
+
+**Supersession:**
+- This phase supersedes any suggestion that the currently visible `0x09F1B6F8` bytes alone establish a self-contained comparison function or a direct PlayerID/team comparison.
+- Caller evidence now shows a multi-field stack argument block and a preserved-register argument; argument types and relation semantics remain unresolved.
