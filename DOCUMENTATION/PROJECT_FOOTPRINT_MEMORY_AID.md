@@ -3,7 +3,7 @@
 **Document type:** Continuity brief / working memory / test-context ledger  
 **Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
 **Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
-**Last consolidated:** 2026-12-23
+**Last consolidated:** 2026-12-24
 **Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
 
 ---
@@ -1885,3 +1885,54 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession**
 - Refines Phase 21W: the caller's post-comparison path contains an indirect `BLX r5` and a direct call to `0x09F1B700`.
 - The prior description of a generic "comparison result consumed by an indirect call" is now precise: `r5` preserves the caller's incoming `r0`, and the indirect call receives a stack-derived `r0` plus preserved incoming `r1`.
+
+
+### 21.25 Phase 21Y — MatchGame chain revalidation, team-flag population, and death-byte candidate (2026-12-24)
+
+**Capture provenance and execution context**
+- User-provided outputs from `match_chain_diagnostic` and two executions of `player_death_flag_probe`; target `com.dts.freefireth`, ARM32/ELF32; PID = 27293; module base = `0x9114F000`.
+- All successful memory reads used the established read-only `/dev/phmeop` ABI. No target methods were invoked and no target memory was modified.
+- A compiler warning for an unused local variable `cell` in the diagnostic test was harmless and did not affect execution.
+
+**MatchGame chain — revalidated in the diagnostic capture**
+- GOT slot = `0x9B29F120`; GOT value = expected TypeInfo cell `0x9B536334`.
+- GameFacade class = `0xCA1B83A0`; static_fields = `0xC0433990`.
+- CurrentMatchGame = `0x82F37550`.
+- `CurrentMatchGame + 0x50` (`m_Match`) read exactly as `0x773AE000`.
+- `CurrentMatchGame + 0x54` (`m_GameModeSetting`) read exactly as `0x5E875000`.
+- `CurrentMatchGame + 0x6C` (`m_ReplicationEntitis`) read exactly as `0x84BFF5D0`.
+- `CurrentMatchGame + 0x70` (`m_LReplicationEntitis`) read exactly as `0x84BFF540`.
+- `m_Match + 0x94` (local Player pointer) read exactly as `0x6564E000`.
+- This independently confirms that the earlier `MATCH_CHAIN_FAILED` was not sufficient evidence of a bad offset. The diagnostic read succeeded for every required field in its own capture.
+
+**PlayerNetwork registry and avatar-derived team flag**
+- The subsequent successful death-candidate capture resolved the same CurrentMatchGame, Match object, local Player, and replication dictionary.
+- Dictionary entries array = `0x6137A800`; dictionary count = 61; freeCount = 26; 35 active entries were visited; 8 objects were confirmed as `PlayerNetwork`.
+- `UMAData.isTeammate` was read exactly for all eight objects:
+  - TRUE: candidates 2, 3, 4, and 7 (four objects; candidate 4 is the local Player pointer).
+  - FALSE: candidates 1, 5, 6, and 8 (four objects).
+- This is a valid snapshot of the avatar-derived byte values, but it does **not** establish that all eight PlayerNetwork objects are the four current match participants. The 8-object population must not be conflated with the user-described 2v2 roster.
+- Earlier, a separate four-PlayerNetwork capture returned two TRUE values and two FALSE values, with the local player among TRUE; that distribution matched the expected 2v2 split. Taken together, the observations support `isTeammate` as a promising practical classifier, but its avatar/presentation-derived provenance and possible staleness remain caveats. Do not describe it as server-authoritative without further evidence.
+
+**Death candidate at Player + 0x50**
+- The probe read exactly one byte at `Player + 0x50` for each of the eight confirmed PlayerNetwork objects.
+- All eight raw values were `0x00`.
+- This establishes only that the candidate byte was readable and zero in that capture. It does **not** establish that `0x50` is the runtime death-state field, nor that zero means alive.
+- The user reports that they died during the subsequent/second observation. However, that second execution stopped at `ERROR,MATCH_CHAIN_FAILED` immediately after printing CurrentMatchGame, before printing Match, local Player, dictionary, or any per-player death bytes. Therefore it captured no post-death value and cannot be used as a before/after comparison.
+- The broad error in that older probe does not identify which individual chain read failed. The separate diagnostic capture showed all relevant chain fields readable. Treat this as an unresolved snapshot/timing or insufficient-diagnostics issue, not as proof that the offsets changed.
+
+**Current evidence status**
+- **Confirmed in runtime captures:** GameFacade → CurrentMatchGame; MatchGame fields `m_Match`, `m_GameModeSetting`, `m_ReplicationEntitis`, `m_LReplicationEntitis`; local Player pointer at `m_Match + 0x94); PlayerNetwork runtime type filtering; exact readability of `UMAData.isTeammate` at the established UMAData location.
+- **Promising, not fully authoritative:** using `UMAData.isTeammate` to separate friend/non-friend entities. A four-object 2v2 capture matched the expected 2/2 split; a later eight-object registry capture returned 4/4 and shows why registry population must be distinguished from the current roster.
+- **Candidate only:** `Player + 0x50` as a death flag. It was readable but always zero in the successful capture; no post-death sample was obtained.
+- **Not yet completed:** runtime correlation of the death candidate with an observed alive→dead transition; confirmation of which PlayerNetwork entries belong to the current roster; final assembly of the local-player + non-friend entity set for the parent objective.
+
+**Next bounded step**
+1. Keep the confirmed MatchGame offsets unchanged.
+2. Replace the opaque `MATCH_CHAIN_FAILED` path with per-field exact-read diagnostics in the next capture; do not infer which field failed from the generic error.
+3. Obtain a paired observation of the same confirmed PlayerNetwork entity before and after a known death event, reading `Player + 0x50` and any independently sourced death-state candidate in the same snapshots. Do not assign semantics from a single zero byte.
+4. Keep team classification and death-state validation as separate questions. Do not restart the completed broad relation-method disassembly unless the avatar flag demonstrably fails against a known roster.
+
+**Supersession and correction**
+- This phase supersedes the earlier assumption that the failed `MATCH_CHAIN_FAILED` meant the MatchGame chain itself was invalid.
+- It does not supersede the caution that `UMAData.isTeammate` is avatar-derived or that the death-byte semantics remain unverified.
