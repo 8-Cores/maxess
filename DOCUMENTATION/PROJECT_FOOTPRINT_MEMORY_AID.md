@@ -2177,3 +2177,56 @@ The earlier Phase 21AC wording that grouped the example offsets as unvalidated w
 - For each candidate, inspect the already-existing `List<Vector3>` reference at Player+`0xB70`: List `_items`, `_size`, backing-array length, and a bounded sample of Vector3 values. Do not invoke `GetBoundingBoxList()` in this first pass.
 - For the local-flag candidate, also record Player+`0x2C8`, Player+`0x4D4`, and FollowCamera+`0x18` to compare the example camera chain with the independently identified MatchGame camera manager.
 - This probe validates pointer/reference availability and list contents only; it does not claim the Vector3 list is an AABB or that example Transform/ViewMatrix native layouts are correct.
+
+
+## 21.30 Phase 21AD — Runtime Transform chain validation and native-layout rejection (2026-12-25)
+
+**User request / context**
+- Continue directly from Phase 21AC's read-only spatial probe, preserve the parent objective, and record the result in this footprint.
+- The two preceding player_spatial_bounds_probe captures covered two distinct user-described modes: training/free-for-all and conventional team-vs-team. They established that Player candidates, avatar flags, and node references were available in both modes; the cached bounds-list field was NULL for every sampled Player in both captures.
+- The current test is transform_native_probe, run against com.dts.freefireth (TH ARM32 / ELF32), PID 17503, module base 0x9124F000.
+
+**Runtime chain validation**
+- The probe explicitly compared:
+  - GOT slot: 0x9B39F120
+  - expected TypeInfo cell: 0x9B636334
+  - GOT value: 0x9B636334
+- The equality check passed. Dereferencing the TypeInfo cell yielded GameFacade class 0xCA3F8300; static fields 0xC0436990; CurrentMatchGame 0x83BF0000; replication dictionary 0x864F4660.
+- Dictionary count was 26; entries-array length 37; eight Player candidates were validated through the established AvatarManager → Avatar → UMAData chain.
+- Three samples were inspected: local Player at dictionary index 17 (0x5A280000), non-teammate Player at index 16 (0x80573000), and another non-teammate Player at index 18 (0x7C5A4000). All three had IS_DEAD=0; local record had IS_LOCAL=1, IS_TEAMMATE=1.
+- For each sampled Player, Head, Hip, and Root references resolved as:
+  Player field → ITransformNode → node+0x8 managed Transform reference → Transform+0x8 native pointer.
+- All nine node/Transform/native-pointer chains were readable and produced distinct, plausible process pointers. This runtime result strongly corroborates the first dereference at ITransformNode+0x8 and confirms that the managed Transform objects expose a non-null native cached pointer at Transform+0x8 in these samples.
+- This confirms pointer-chain availability only. It does not yet confirm that the native object pointer is a position structure or that any sampled field is a world-space coordinate.
+
+**Critical result: candidate float offsets rejected**
+- The probe dumped 0x60 bytes from each native pointer and interpreted candidate offsets +0x10 through +0x5C as floats/vectors.
+- The results do not resemble stable spatial coordinates. Most candidates decode as pointer-like magnitudes (for example approximately 10^26 to 10^38), tiny subnormal values, zeros, or non-finite values. The same patterns recur across Head/Hip/Root and across players, while the raw bytes visibly contain aligned pointer values, small integer/flag fields, and references.
+- Therefore the tested native+0x18/+0x1C/+0x20/+0x24/... values are not validated Vector3 coordinates. In particular, the examples.txt assumptions about native Transform fields at +0x20/+0x24, matrix arrays at +0x18/+0x1C, and a 0x30 stride remain unverified and must not be used.
+- The pointer at managed Transform+0x8 is best treated as Unity's native cached-object pointer (consistent with its role and the pointer-rich contents), not as a direct pointer to a Vector3. The current evidence does not identify the native Transform's complete layout or the engine's internal transform hierarchy storage.
+- Do not continue scanning arbitrary offsets in this native object. The current experiment answered the bounded question: the example's proposed direct float/vector offsets are unsupported by the observed runtime data.
+
+**What remains open**
+- No trustworthy world-space position has yet been extracted from Player Head/Hip/Root.
+- No camera projection matrix or World-to-Screen sample has been validated.
+- Player+0xB70 cached List<Vector3> remained NULL for every sampled Player in both prior gameplay-mode captures. This is an observed runtime state, not proof that the field offset is wrong or that the list can never be populated. The GetBoundingBoxList() method must not be invoked merely to force population without first understanding its initialization/side effects and whether normal game flow populates it.
+- The selected camera path via MatchGame+0x78 remains separate and unresolved at runtime; the local Player FollowCamera chain is not yet a validated projection route.
+
+**Next step — return to game-owned semantic position APIs**
+The next bounded investigation should inspect the current TH binary's game-owned Player position accessors before further native-layout probing:
+1. Revisit Player.GetCameraTrackableEntityPosition() (RVA 0x6867AC8) and Player.GetCameraTrackableEntityTopPosition() (RVA 0x6867E30), plus their IFix/helper dispatch paths. Establish the exact return type, native fallback behavior, dependencies, and whether they derive positions from the Player's own transform/node data.
+2. Compare those implementations with the already identified Player.GetHeadTF() / GetHipTF() / root accessors and Unity Transform position getter bindings. Do not assume an unpatched native fallback is the active runtime implementation when an IFix path exists.
+3. Prefer a game-owned semantic API or an already-maintained managed Vector3 cache over guessing Unity native object offsets. Initially keep this as static binary/source analysis; do not invoke a game method from the probe.
+4. Only after a defensible position source is identified, design the smallest read-only runtime validation that can correlate local and non-friend positions across two snapshots while one or more entities move.
+5. Revisit bounds-list initialization only if the semantic position path cannot supply a reliable top/root point or if a specific runtime observation shows the list becomes populated during ordinary gameplay.
+
+**Why this is the next step for the parent objective**
+- The parent objective needs entity identity/classification, a trustworthy world-space representation, a live camera/projection route, and then a 2D rectangle.
+- Identity/classification and Player node availability are already sufficiently supported for this phase. Guessing native Transform offsets has now failed a direct runtime plausibility test.
+- A game-owned top-position and entity-position accessor is the shortest evidence-led route to the two spatial anchors needed to form and validate a 2D box. It avoids broad offset hunting and does not prematurely assume the cached bounds list is initialized.
+- After position semantics are established, resolve the selected camera/projection route; only then attempt world-to-screen and rectangle validation.
+
+**Supersession / corrections**
+- This phase supersedes any tentative suggestion to treat Transform+0x8 as if it directly exposed position floats at +0x20/+0x24.
+- It does not invalidate the confirmed Player → ITransformNode → node+0x8 Transform reference chain.
+- It narrows Phase 21AC's runtime next step: prioritize game-owned Player position/top-position accessors; keep the NULL cached bounds-list and active-camera questions pending.
