@@ -2149,3 +2149,31 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 - This phase supersedes any plan to begin spatial work by importing `examples.txt` bone/Transform/ViewMatrix offsets.
 - It adds `Player.GetBoundingBoxList()` as a higher-priority, game-owned candidate not previously elevated in the project notes.
 - It does not close runtime spatial representation or authorize a universal AABB assumption.
+
+
+### Phase 21AC addendum — revalidation of examples.txt offsets against the current TH dump (2026-12-25)
+
+The earlier Phase 21AC wording that grouped the example offsets as unvalidated was too broad. Rechecking the actual constants in `examples.txt` (offset table around lines 560–620 and bone table around 725–750) against the current TH `dump.cs` gives the following result:
+
+**Directly confirmed against current Player / camera-controller metadata**
+- `Offsets::Bones::Head = 0x4DC` → Player field `HMLALBOMDAL : ITransformNode` at `+0x4DC`.
+- `Hip = 0x4E0` → Player field `INEPNBALPHG : ITransformNode` at `+0x4E0`.
+- `Root = 0x4F0` → Player field `AAPGFKBKNCI : ITransformNode` at `+0x4F0`.
+- `RootBone = 0x4F4` → Player field `DPLNKFDAHPP : ITransformNode` at `+0x4F4`.
+- Additional bone constants also line up with Player's contiguous `ITransformNode` field run: Spine/Neck `0x4E4`, Groin `0x4EC`, ankles `0x4F8/0x4FC`, feet `0x500/0x504`, hands `0x508/0x4D8`, shoulders `0x510/0x514`, wrists `0x518/0x51C`, elbows `0x520/0x524`. These are field-reference offsets, not direct Vector3 coordinates.
+- `MainCameraTransform = 0x2C8` → Player declares `Transform MainCameraTransform` at `+0x2C8`.
+- `FollowCamera = 0x4D4` → Player declares `FollowCamera` at `+0x4D4`.
+- `Camera = 0x18` → `CameraControllerBase` declares protected `Camera` at `+0x18`; FollowCamera inherits this base.
+- `AvatarManager = 0x544`, `Avatar = 0xA8`, `Avatar_Data = 0x14`, `Avatar_Data_IsTeam = 0x59`, and `Player_IsDead = 0x50` also match the already-audited current layout.
+
+**Important correction to the interpretation**
+- The Head/Hip/Root constants are not offsets to a raw Transform or Vector3. They point to `ITransformNode` references. Both `Player.ADMNGLOGIDL` and `GCommon.TransformNode` expose their backing Unity Transform at object offset `+0x8`; this supports the example's first dereference `node+0x8`.
+- `GetNodePosition` then applies a second dereference at `transform+0x8` before using the example's native Transform hierarchy/matrix algorithm. The first node dereference is corroborated by the dump. The subsequent Unity Transform native layout assumptions (fields at `+0x20/+0x24`, matrix arrays at `+0x18/+0x1C`, stride `0x30`) are still not proven for this exact runtime binary and must not be treated as validated.
+- `CameraControllerBase+0x18` is a valid managed field offset. The example's subsequent `camera+0x8` native-pointer dereference and `cameraBase+0xE0` ViewMatrix read remain separate native-layout assumptions; they are not proven by the managed field declarations.
+- The example's `InitBase=0xA150120`, `StaticClass=0x5C`, `CurrentMatch=0x50`, `CurrentMatchGame=0x4`, `LocalPlayer=0x94`, and `DictionaryEntities=0x6C` agree with the previously runtime-validated GameFacade/MatchGame chain. This is not blanket validation of unrelated constants elsewhere in examples.txt.
+
+**Runtime probe plan**
+- Next read-only snapshot should enumerate the known MatchGame replication dictionary, retain Player candidates by the established AvatarManager → Avatar → UMAData signature, and read node references at Player+`0x4DC`, `+0x4E0`, `+0x4F0` (plus `+0x4F4`), then each node's Transform reference at node+`0x8`.
+- For each candidate, inspect the already-existing `List<Vector3>` reference at Player+`0xB70`: List `_items`, `_size`, backing-array length, and a bounded sample of Vector3 values. Do not invoke `GetBoundingBoxList()` in this first pass.
+- For the local-flag candidate, also record Player+`0x2C8`, Player+`0x4D4`, and FollowCamera+`0x18` to compare the example camera chain with the independently identified MatchGame camera manager.
+- This probe validates pointer/reference availability and list contents only; it does not claim the Vector3 list is an AABB or that example Transform/ViewMatrix native layouts are correct.
