@@ -3,8 +3,8 @@
 **Document type:** Continuity brief / working memory / test-context ledger  
 **Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
 **Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
-**Last consolidated:** 2026-12-24
-**Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
+**Last consolidated:** 2026-12-25
+**Status:** Phases 1–4 and synthesis remain closed for their defined static scopes. Broad offset auditing remains frozen. A bounded Player spatial-representation audit is recorded in Phase 21AC; runtime bounds and active-camera values remain unverified. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
 
 ---
 
@@ -2082,3 +2082,70 @@ Raw `m_LReplicationEntitis` (`0x8667A3C0`):
 **Supersession**
 - This phase updates the earlier Phase 21AA next step: post-death dictionary enumeration and per-player reads have now succeeded. The remaining focused task is identifying the local record through the independent `isLocalPlayer` flag at `UMAData + 0x58`.
 
+
+
+## 21.29 Phase 21AC — Player spatial-source audit against examples, dump, and native binary (2026-12-25)
+
+**Scope**
+- Investigate only spatial data sources that materially advance the parent objective: representing the local Player and non-friend Player entities in 2D.
+- Inputs: current Library `dump.cs`, `libil2cpp.so`, and `examples.txt`.
+- No runtime method invocation or target-memory modification was performed in this phase.
+
+**Artifact identity and pairing checks**
+- `libil2cpp.so`: ELF32 little-endian ARM, EABI5; Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`; SHA-256 `abcbda0b2c3ce1f366f59e4df631472507945ca42730131d7e8b00c7b04e3d8b`.
+- `dump.cs`: SHA-256 `65bd410833b6abb9a003855dac45000d651cbd03b2ca89144e233c4a9977e399`.
+- These fingerprints match the existing artifact manifest. The reviewed method RVAs fall inside the executable `.text` segment. This is a strong consistency check, not proof of exact APK provenance by itself.
+- `examples.txt`: SHA-256 `89c94dd28f4bf1c2a3bf888d2bcd16935e6d9d53522bae7e9acb4af12b202b78`; treat it as a separate example-source bundle, not as authoritative TH layout metadata.
+
+**Player spatial declarations — current TH dump**
+- `Player` (TypeDefIndex 34147) implements both `JOOIOMGCLOO` (camera-trackable entity contract) and `ONIFEDDFOOH` (pawn contract).
+- Player exposes distinct transform roles:
+  - `RootTF()` RVA `0x6798C88`
+  - `get_RootTransform()` RVA `0x6798D94`
+  - `get_BoneRootTransform()` RVA `0x679EA14`
+  - `GetHeadTF()` RVA `0x684B330`
+  - `GetHipTF()` RVA `0x684B508`
+  - `GetCameraTrackableEntityPosition()` RVA `0x6867AC8`
+  - `GetCameraTrackableEntityTopPosition()` RVA `0x6867E30`
+  - `GetCameraTrackableEntityTransfrom()` RVA `0x68682EC`
+- These are separate semantic anchors, not interchangeable aliases. The named-node adapter at Player+`0xFC4` and `ITransformNode` references support model/rig-specific nodes; node availability can vary by avatar/model.
+- **New high-value candidate:** `Player.GetBoundingBoxList()` exists at RVA `0x6867050`, returns `List<Vector3>`, and implements the `ONIFEDDFOOH.GetBoundingBoxList()` contract. Player has a `List<Vector3>` field at object offset `0xB70` and an `ITransformNode` field at `0x4DC`. Native disassembly of the method reads the cached list at `this+0xB70`, initializes/updates it through helper paths, and uses the node field at `this+0x4DC`.
+- This is the strongest currently identified game-owned candidate for a world-space bounds/point set feeding a 2D rectangle. **Do not yet call its list eight corners, an AABB, or a renderer bound:** the exact point semantics, count, coordinate frame, freshness, and runtime population have not been measured.
+- `GetHeadTF`, `GetHipTF`, `GetBoundingBoxList`, and camera-trackable accessors include IFix/helper dispatch patterns in their native bodies. Their unpatched fallback paths do not prove which implementation is active in a live session.
+
+**Native transform evidence**
+- `LTransform.get_localPosition()` RVA `0x809E7B0` returns the local-position cache at `+0x2C`.
+- `LTransform.get_Position()` RVA `0x809E8A0` was disassembled in the current binary. The parent-present path reads the parent Transform at `+0x18`, obtains parent local scale, rotation, and world position through Unity accessors, applies scale and rotation to the local vector, then adds parent world position. The no-parent path reads the cached world-position value at `+0x3C`.
+- This corroborates the local-to-world composition for the separate `LEntity/LTransform` branch. It does **not** mean Player's root or bone nodes should be read using `LTransform` field offsets, nor does it validate the example bundle's Unity Transform internals.
+
+**Camera and projection evidence**
+- `CameraControllerManager.CurrentCameraController()` RVA `0x6ADDB68` native code reads controller-array field `this+0x20` and current index `this+0x24`, validates the index against array length, and returns the selected controller entry or null.
+- `CameraControllerBase.get_TargetCamera()` RVA `0x6AD7FA4` has an IFix/helper path and a native fallback reading `this+0x18`.
+- `CameraControllerManager.get_GameCamera()` RVA `0x6AD9838` has an IFix/helper path and a native fallback reading `this+0x10`. Do not treat `+0x14` as the active camera or assume the fallback is the live selected camera.
+- Unity `Camera` declares `worldToCameraMatrix`, `projectionMatrix`, `pixelRect`, `rect`, pixel dimensions, and world/viewport/screen conversion APIs. `WorldToScreenPoint` wrapper RVA `0x9D1E764` dispatches through a native function pointer. API availability is established; live camera instance, matrix values, viewport origin, clip convention, and game call chain remain unverified.
+
+**Audit of `examples.txt` — usefulness and limits**
+- Useful as a workflow illustration: it collects Player candidates, validates avatar data, obtains Head/Hip/Root points, applies finite/range and inter-point plausibility checks, caches recent positions, and passes world points to a World-to-Screen helper.
+- Not a verified source of TH offsets: its `Offsets::Bones::*`, Player/avatar/camera members, FollowCamera chain, and `ViewMatrix` location are not validated by the current TH dump/native evidence. Do not transplant those constants.
+- Its `Transform::GetPosition` assumes a particular Unity Transform internal layout (`transform+0x8`, `transformObj+0x1C/+0x20`, matrix arrays at `+0x18/+0x1C`, stride `0x30`). That layout is not corroborated for this exact target by the present dump or native evidence. It is not approved as the TH transform reader.
+- The helper caps parent traversal at 100 iterations but returns success whenever at least one iteration occurred (`tries > 0`), even if the parent index remains nonnegative after the cap. That can mark a truncated transform composition as valid.
+- `SetupLocalPlayerAndCamera` requires a non-null local Player pointer and derives a FollowCamera/ViewMatrix through example-only offsets. The known post-death behavior makes that precondition unsuitable for the parent objective unless a separate camera path is used.
+- The bundle's World-to-Screen routine consumes a caller-supplied matrix; it does not establish the matrix source, storage convention, handedness, clip-depth convention, or screen-space origin for this TH build.
+- The example bundle contains no end-to-end renderer/draw call that proves its point set becomes the desired final 2D box. It is a reference workflow, not a validated drop-in implementation.
+
+**Disposition**
+- Static spatial architecture is sufficiently mapped to stop broad transform-offset hunting.
+- For Player representation, prioritize the game's own `GetBoundingBoxList()` contract as the next evidence target; retain Head/Hip/Root and camera-trackable top/position as independent fallback/validation anchors.
+- Keep the two entity branches distinct: Player in `m_ReplicationEntitis` uses Unity Transform / Player rig nodes; pooled `LEntity` in `m_LReplicationEntitis` uses `LTransform`. Do not merge their layouts.
+- The 2D representation is still not runtime-validated. No live bounds-list count/points, active camera object, matrix values, or screen-coordinate sample has been captured.
+
+**Next bounded step**
+1. In a read-only runtime snapshot, inspect the already-existing Player `+0xB70` list pointer and its managed List count/items only when populated; correlate it with the `+0x4DC` node pointer and the same Player's known identity/team/death record. Do not invoke the game method merely to force population in this first pass.
+2. If the list is absent/empty in ordinary gameplay, test whether it is populated by normal game UI/camera flow before considering any method invocation.
+3. Separately resolve the live `MatchGame+0x78` camera manager → selected controller → target Camera path, allowing for IFix/helper branches; do not assume `get_GameCamera` fallback equals selected controller target.
+4. Stop when one trustworthy world-space point set and one live projection route are correlated. Only then define the 2D rectangle and validate it visually.
+
+**Supersession**
+- This phase supersedes any plan to begin spatial work by importing `examples.txt` bone/Transform/ViewMatrix offsets.
+- It adds `Player.GetBoundingBoxList()` as a higher-priority, game-owned candidate not previously elevated in the project notes.
+- It does not close runtime spatial representation or authorize a universal AABB assumption.
