@@ -687,3 +687,18 @@ The candidate-A parent index read was `0xFFFFFFFF` in all five cases. The probe 
 
 **Next step:** validate the candidate-A matrix record structure and its backing-array bounds without assuming coordinate offsets. Establish the record's field layout and index-zero/root behavior from the target's Unity/Garena implementation or a controlled differential observation of a stable entity across known movement. Only after that should a candidate translation vector be tested against controlled world-space movement. Do not reopen dictionary enumeration, team classification, or death-state work absent contradictory evidence.
 
+## 21. Candidate-A matrix record float interpretation — 2026-12-26
+
+The five `0x30)-byte records captured in §20 were decoded as twelve little-endian IEEE-754 float32 values each. The first three values are:
+
+| Record | Float[0] | Float[1] | Float[2] |
+|---|---:|---:|---:|
+| 1 | -93.5210 | -14.9160 | -295.2060 |
+| 2 | -95.0830 | -14.9160 | -297.7680 |
+| 3 | -201.7110 | -12.5900 | -290.9970 |
+| 4 | -96.5789 | -14.9131 | -300.2046 |
+| 5 | -200.9830 | -12.5900 | -288.0870 |
+
+The remaining nine values show structured, non-random patterns, including repeated values across records 1/2 and 3/5. The first three values are numerically plausible as spatial translations, but their position at the start of a 12-float record does not establish that interpretation. Do not label them World Position or use them for projection yet.
+
+**Next validation:** capture the same entity's candidate-A record in repeated snapshots while stationary, then across a controlled movement interval. Track all twelve floats and verify that the first three vary continuously with translation while the remaining values behave consistently with orientation/scale. Keep the entity identity fixed across snapshots using the same live object/registry association; do not compare different dictionary entries as if they were one entity. A controlled movement correlation is necessary but still must be reconciled with the Transform/Unity position semantics before promoting these values to confirmed world coordinates.
