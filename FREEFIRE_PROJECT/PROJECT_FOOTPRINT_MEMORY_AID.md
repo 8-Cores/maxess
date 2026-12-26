@@ -856,19 +856,22 @@ This creates a second unresolved distinction beyond the rejected managed-array h
 - The footprint records purpose, exact execution workflow, result, interpretation, and next test. Do not paste entire source files or duplicate the same run in multiple sections.
 - Archive only the exact finalized source actually delivered. Do not fabricate an archive entry for a source that has not been supplied or verified in the repository.
 
-### Current Termux delivery and execution method
-For each new or corrected C probe, provide one complete copy-paste block in this order:
+### Current repository-first Termux delivery and execution method
+**This is the required workflow for every new or corrected C probe. The repository is the source of truth; do not deliver C source through a Termux heredoc or ask the user to paste the source manually.**
 
-1. Create/replace the source in Termux using:
-   `cat > "$HOME/<probe_name>.c" <<'EOF'`
-   followed by the complete source and closing `EOF`.
-2. Compile that exact source:
-   `clang -O2 -Wall -Wextra "$HOME/<probe_name>.c" -o "$HOME/<probe_name>"`
-3. Execute the newly compiled binary:
-   `su -c "$HOME/<probe_name> [arguments]"`
-   Include arguments only when the probe requires them. Do not run a stale executable after a compile failure.
-4. Save the exact finalized `.c` source to `FREEFIRE_PROJECT/TEST_BLOCKS/<probe_name>.c` in the same project update, and add one concise footprint ledger entry. Keep the Termux source path and repository archive path aligned by probe name.
-5. After the user returns output, update that same test entry with observed results and status. Do not create a second entry for a rerun unless it changes the experimental condition or tests a genuinely new hypothesis.
+1. Finalize the complete, standalone `.c` source and upload it to `FREEFIRE_PROJECT/TEST_BLOCKS/<probe_name>.c` in `8-Cores/maxess`.
+2. Verify the upload by fetching that exact repository path and checking that the stored content matches the finalized source. Do not give the execution command before this verification succeeds.
+3. Give the user one Termux command block that downloads the archived source, compiles it, and runs only the newly compiled binary. Canonical pattern (replace the probe name and add required arguments only):
+   ```sh
+   set -e
+   curl -fL "https://raw.githubusercontent.com/8-Cores/maxess/main/FREEFIRE_PROJECT/TEST_BLOCKS/<probe_name>.c" -o "$HOME/<probe_name>.c"
+   clang -O2 -Wall -Wextra "$HOME/<probe_name>.c" -o "$HOME/<probe_name>"
+   su -c "$HOME/<probe_name> [arguments]"
+   ```
+   The user may combine these lines into one shell command, but keep the fail-fast behavior: if download or compilation fails, execution must not proceed and an old binary must never be run.
+4. Keep the Termux source and executable under `$HOME`; keep the canonical source in the repository's `TEST_BLOCKS/` directory. The probe filename must match in both places.
+5. After the user returns output, update the same footprint ledger entry with the observed result and status. Do not create a second entry for a rerun unless the experimental condition changes or a genuinely new hypothesis is tested.
+6. If the source changes, update the repository file first, verify the new stored content, then provide the download/compile/run command. Never silently execute an uncommitted local variant.
 
 ### Existing archived probe
 - `TEST_BLOCKS/playernetwork_transform_probe.c`: read-only discovery of `PlayerNetwork` instances and their managed/native Transform chain; emits `PLAYER_NETWORK` / `NEXT_TEST_ARGUMENT` for a follow-up probe.
@@ -955,7 +958,7 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 
 **Interpretation:** The repeated samples within this single run establish runtime stability of Candidate A's chain during the observation window and support the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
 
-**Next bounded validation:** Next experiment: use the current Termux delivery workflow above to provide one complete corrected snapshot probe, compile it, and execute it with a freshly discovered PlayerNetwork address. Capture the same entity during a verified stationary interval and then a deliberate movement interval; re-resolve the complete pointer chain on every sample and compare raw bytes only. If the process or object changes, rediscover PlayerNetwork and do not reuse old addresses.
+**Next bounded validation:** Next experiment: finalize and upload the corrected snapshot probe to `FREEFIRE_PROJECT/TEST_BLOCKS/`, verify the archived source, then provide the repository-download → compile → execute Termux command using a freshly discovered PlayerNetwork address. Capture the same entity during a verified stationary interval and then a deliberate movement interval; re-resolve the complete pointer chain on every sample and compare raw bytes only. If the process or object changes, rediscover PlayerNetwork and do not reuse old addresses.
 
 
 **Exact raw record shared by all five snapshots:**
