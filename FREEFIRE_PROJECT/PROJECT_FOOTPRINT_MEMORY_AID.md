@@ -932,9 +932,7 @@ This pattern is structurally suggestive of position/rotation/scale-like fields, 
 
 ### 24.6 Next bounded test
 
-Use one discovered `PLAYER_NETWORK` address immediately in the existing `transform_hierarchy_snapshot_probe`, preferably record 1 (`0x7f70b000`) while the same process/session is still alive. The address is process- and snapshot-specific; if the game process restarts or the target object is recycled, rerun the discovery probe rather than reusing it.
-
-The snapshot probe should re-resolve and print the chain each sample, capture the same record base and parent-index word, and compare raw bytes over time. Keep all fields unlabeled. Do not infer world position solely from plausible floats. Also keep dictionary count reconciliation separate; the current `NONNEGATIVE_HASH_SLOTS_SEEN=85` is not a validated active count.
+That snapshot probe has now been run and is recorded in §24.7. Do not repeat the same five-snapshot stability test. The next distinct experiment is movement-correlated sampling of the same entity, with verified stationary and deliberate movement phases. Re-discover the PlayerNetwork address if the process or object changes. Keep dictionary count reconciliation separate; `NONNEGATIVE_HASH_SLOTS_SEEN=85` is not a validated active count.
 
 
 ### 24.7 Same-entity five-snapshot hierarchy probe (2026-12-26)
@@ -955,7 +953,7 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 - Shifted parent entry at +`0x10` was signed `3` in every sample.
 - All reported chain stability flags remained YES.
 
-**Interpretation:** This independently strengthens the runtime stability of Candidate A's chain and supports the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
+**Interpretation:** The repeated samples within this single run establish runtime stability of Candidate A's chain during the observation window and support the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
 
 **Next bounded validation:** Next experiment: use the current Termux delivery workflow above to provide one complete corrected snapshot probe, compile it, and execute it with a freshly discovered PlayerNetwork address. Capture the same entity during a verified stationary interval and then a deliberate movement interval; re-resolve the complete pointer chain on every sample and compare raw bytes only. If the process or object changes, rediscover PlayerNetwork and do not reuse old addresses.
 
