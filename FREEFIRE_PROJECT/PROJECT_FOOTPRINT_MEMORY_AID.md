@@ -846,3 +846,13 @@ Stop before assigning XYZ semantics. Only after the record base, component offse
 Reader A's local `TMatrix` places `position` at record offset `0x00`, `rotation` at `0x10`, and `scale` at `0x20`. Therefore, if its direct-base interpretation is correct, bytes at `matrixBase + 0x10` are quaternion data, not translation. The previously reported values around `-93`, `-14`, and `-295` cannot be accepted as a normalized quaternion and cannot be retained as XYZ coordinates.
 
 This creates a second unresolved distinction beyond the rejected managed-array header: either the source's record layout/base interpretation does not match the runtime buffer, the earlier +`0x10` capture was not the intended record start, or the external helper's TMatrix declaration is not the target layout. The raw runtime bytes at both base and base+`0x10` must be captured side-by-side before assigning any field semantics. Do not promote the direct-base source interpretation to a runtime fact yet.
+
+
+## Test-block archive convention (2026-12-26)
+
+- Dedicated directory: `FREEFIRE_PROJECT/TEST_BLOCKS/`.
+- Store each finalized Termux C probe as its own source file, using the executable/probe name.
+- Keep the project footprint as the evidence and workflow index; do not paste full source blocks into it.
+- First archived probe: `TEST_BLOCKS/playernetwork_transform_probe.c`.
+- This probe emits `PLAYER_NETWORK` and `NEXT_TEST_ARGUMENT` for each discovered `PlayerNetwork` object. That address is the input to `transform_hierarchy_snapshot_probe`.
+- Candidate A/B output remains diagnostic; raw records are not classified as World Position.
