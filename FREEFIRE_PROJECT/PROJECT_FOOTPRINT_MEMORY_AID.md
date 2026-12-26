@@ -964,7 +964,3 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 The shifted record at matrix base +`0x10` was also identical in all five samples. The shifted parent read at parent base +`0x10` was signed `3`; the canonical parent entry at index zero was signed `-1`. These are raw observations, not semantic labels.
 
 **Consolidated assessment:** the repeated observations in the former §25 duplicate are the same five-snapshot run, not an independent experiment. They are merged here and must count as one test only. This validates pointer-chain stability during the observation window, not movement correlation or World Position semantics.
-
-## Current test execution rule (2026-12-26)
-
-The assistant must deliver each new/changed C test as one complete Termux copy-paste block: heredoc source creation under `$HOME`, `clang -O2 -Wall -Wextra` compilation, then `su -c` execution of the just-built binary (with required arguments only). The exact source must also be committed under `FREEFIRE_PROJECT/TEST_BLOCKS/`. The footprint stores a single concise ledger record per distinct test; repeated samples belong inside that test record. Never claim a source is archived unless its file exists in the repository.
