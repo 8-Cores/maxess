@@ -702,3 +702,48 @@ The five `0x30)-byte records captured in §20 were decoded as twelve little-endi
 The remaining nine values show structured, non-random patterns, including repeated values across records 1/2 and 3/5. The first three values are numerically plausible as spatial translations, but their position at the start of a 12-float record does not establish that interpretation. Do not label them World Position or use them for projection yet.
 
 **Next validation:** capture the same entity's candidate-A record in repeated snapshots while stationary, then across a controlled movement interval. Track all twelve floats and verify that the first three vary continuously with translation while the remaining values behave consistently with orientation/scale. Keep the entity identity fixed across snapshots using the same live object/registry association; do not compare different dictionary entries as if they were one entity. A controlled movement correlation is necessary but still must be reconciled with the Transform/Unity position semantics before promoting these values to confirmed world coordinates.
+
+
+## 22. Transform motion probe — candidate backing-array assumption rejected (2026-12-26)
+
+### 22.1 Runtime snapshot and registry
+
+The latest read-only motion probe ran against `com.dts.freefireth`:
+
+- PID: `3218`
+- `libil2cpp.so` module base: `0x912c5000`
+- Replication dictionary: `_count=53`, `_freeCount=20`; active entries seen: 33, exactly matching `_count - _freeCount`.
+- Six PlayerNetwork records were found initially. Candidate key `33` was selected automatically because its Player object matched the local-player pointer in the initial snapshot.
+- During the movement phase, PlayerNetwork count fell from 6 to 5; `_freeCount` rose from 20 to 21 while active count fell from 33 to 32. Dictionary accounting remained internally consistent.
+
+This supports registry integrity in each sampled snapshot. It does not prove that key 33 remained present or represented the same live entity throughout every movement sample; the probe output did not print per-sample key/object identity.
+
+### 22.2 Matrix/list bounds result
+
+All eight stationary samples and all eight movement samples returned:
+
+`STATUS=ARRAY_BOUNDS_REJECTED`
+
+The probe reported:
+
+- `INDEX=0` throughout.
+- `PARENT_LENGTH=2` throughout.
+- Stationary `MATRIX_LENGTH=1056964608` (`0x3F000000`).
+- Movement `MATRIX_LENGTH=0`.
+
+The stationary value `0x3F000000` is a float-like bit pattern, not a credible managed-array length. The zero during movement is likewise not evidence of a valid empty matrix array. The length field was read from an address whose interpretation as a managed-array header has not been established.
+
+**Correction:** the prior working assumption that the pointers at matrix object +`0x18` and +`0x1C` refer directly to managed arrays with a 32-bit length at +`0x0C` and data at +`0x10` is unsupported. The probe's bounds rejection is a failure of that structural assumption, not evidence that the Transform itself or candidate-A matrix pointer is invalid.
+
+### 22.3 What this run does and does not establish
+
+- The GameFacade → CurrentMatchGame → replication dictionary path was resolved and registry active/free accounting matched in every reported snapshot.
+- The initial automatic local-player selection identified key 33 by pointer equality.
+- No stationary-versus-moving matrix-record comparison was completed: all samples were rejected before a valid record read.
+- No float from this run can be interpreted as World Position.
+- Candidate A remains the better-supported native Transform hypothesis than B based on §20, but its matrix-list backing structure, parent-array representation, bounds, and record semantics remain unresolved.
+- The decrease in PlayerNetwork count during movement is a registry population change only; it is not evidence of motion, death, or a Transform failure.
+
+### 22.4 Revised next question
+
+Do not repeat the same managed-array length read or try alternative coordinate offsets. First establish the actual runtime types/layouts of the two referenced backing objects and the source of their element counts. Until then, matrix record indexing and parent traversal are not safe to perform. Preserve the existing distinction: pointer-chain evidence is not backing-array validation, and backing-array validation is not World Position validation.
