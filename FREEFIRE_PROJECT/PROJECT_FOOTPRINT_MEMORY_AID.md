@@ -747,3 +747,95 @@ The stationary value `0x3F000000` is a float-like bit pattern, not a credible ma
 ### 22.4 Revised next question
 
 Do not repeat the same managed-array length read or try alternative coordinate offsets. First establish the actual runtime types/layouts of the two referenced backing objects and the source of their element counts. Until then, matrix record indexing and parent traversal are not safe to perform. Preserve the existing distinction: pointer-chain evidence is not backing-array validation, and backing-array validation is not World Position validation.
+
+
+## 23. Cross-source Transform hierarchy investigation — correction to array interpretation (2026-12-26)
+
+### 23.1 Source review: `DOCUMENTATION/Resources/examples.txt`
+
+The file contains two distinct Transform readers, not one consistent implementation.
+
+**Reader A** (the first `Transform::GetPosition` implementation) uses:
+- managed Transform argument → read native object pointer at managed Transform +`0x08`;
+- native object +`0x1C` → hierarchy/matrix-object pointer;
+- native object +`0x20` → transform index;
+- hierarchy object +`0x18` → matrix-record base pointer;
+- hierarchy object +`0x1C` → parent-index base pointer;
+- matrix record address = `matrixList + index * 0x30`;
+- parent index address = `matrixIndices + index * 4`.
+
+It does **not** add `0x10` to either base pointer and does **not** read a managed-array length. Its local `TMatrix` declaration is `Vector4 position; Quaternion rotation; Vector4 scale;`, nominally 0x30 bytes if those three component types are each 16 bytes.
+
+**Reader B** (the later `ReadZ` implementation) instead uses:
+- native object +`0x20` → hierarchy/matrix-object pointer;
+- native object +`0x24` → transform index;
+- the same hierarchy-object +`0x18` / +`0x1C` members;
+- the same direct-base `index * 0x30` and `index * 4` addressing.
+
+Thus the two examples explicitly disagree about the native-object member pair (A: +`0x1C`/+ `0x20`; B: +`0x20`/+ `0x24`). They agree that the two hierarchy members are consumed as direct element-base pointers, not managed arrays with a header at +`0x0C` and data at +`0x10`.
+
+**Source-quality limitations:**
+- The second reader's `TMatrix` comes from an external `TMatrix.hpp` not present in the Library artifact set, so its exact ABI declaration cannot be checked here.
+- Reader A's nominal 0x30-byte record follows from its local field declaration only if `Vector4` and `Quaternion` are 16 bytes each.
+- Reader A's reads do not expose per-read success status. Its loop return `transformIndex < 0 || tries > 0` can report success after any iteration, including a traversal that reaches the cap.
+- Reader B checks read status, but its final `tries != maxTries` expression can report success when no parent iteration occurred and does not independently prove a valid root termination.
+- Both use arbitrary traversal caps (100 / 50) or broad candidate bounds rather than a verified backing-buffer capacity. Neither source implementation is authoritative for the current TH binary.
+
+### 23.2 Binary review: current TH artifacts
+
+Artifact identities were rechecked during this investigation:
+- `libil2cpp.so`: ELF32 ARM EABI5; SHA-256 `abcbda0b2c3ce1f366f59e4df631472507945ca42730131d7e8b00c7b04e3d8b`.
+- `libunity.so`: ELF32 ARM EABI5; SHA-256 `651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321`.
+- Library `examples.txt`: SHA-256 `89c94dd28f4bf1c2a3bf888d2bcd16935e6d9d53522bae7e9acb4af12b202b78`.
+
+The current `dump.cs` declares:
+- `GCommon.Entity.m_CachedTransform` at object offset +`0x38`.
+- `Entity.get_CachedTransform()` at RVA `0x8101788`.
+- `Entity.get_Position()` at RVA `0x8101858`.
+- `UnityEngine.Transform.get_position()` at RVA `0x9D81404`.
+
+Disassembly of `libil2cpp.so` corroborates the field and API route:
+- `Entity.get_CachedTransform` reads `this + 0x38`; if the cached field is null, it obtains the component Transform and stores it back at +`0x38`.
+- `Entity.get_Position` calls the generated `Transform.get_position()` wrapper at RVA `0x9D81404`.
+- The wrapper dispatches through an indirect native-call pointer. The matching Unity internal-call registration string `UnityEngine.Transform::get_position_Injected` exists in `libunity.so` (string-table file offset `0xB7780`).
+
+This independently confirms the managed Entity → cached Unity Transform → Unity native position API route. It does **not** expose the native Transform hierarchy's private buffer layout, nor does it prove that the third-party matrix helper duplicates Unity's exact implementation.
+
+### 23.3 Unity reference corroboration — structural analogy only
+
+Unity's public Transform API defines `position` as world-space position and describes Transform parenting as hierarchical. Unity 2018.4 documentation also exposes `TransformAccess` with world/local position, rotation, and scale semantics.
+
+The current Unity C# reference source for `UnsafeTransformAccess` stores a native `TransformHierarchy*` followed by an integer index into that hierarchy's buffers. This is structurally consistent with a hierarchy-pointer/index pair and parent-index-backed buffers. However, that current reference source is not proof of the exact private layout in this stripped TH `libunity.so`, nor proof that the target's candidate native object embeds the pair at the offsets used by Reader A.
+
+### 23.4 Reinterpretation of the failed motion probe
+
+The motion probe treated hierarchy-object +`0x18` and +`0x1C` as managed arrays:
+- read a supposed length at pointer +`0x0C`;
+- read supposed elements beginning at pointer +`0x10`.
+
+That interpretation conflicts with both readers in `examples.txt`, which use the pointers directly as element bases. Therefore:
+- `MATRIX_LENGTH=0x3F000000` is not a validated length; it is simply the 32-bit word found at matrix-base +`0x0C`.
+- `PARENT_LENGTH=2` is not a validated length; it is the word found at parent-index-base +`0x0C`.
+- `ARRAY_BOUNDS_REJECTED` is a consequence of the probe's unsupported managed-array assumption, not evidence that the hierarchy pointers are invalid.
+- The prior §21 float interpretation came from bytes read at matrix-base +`0x10`. Those bytes are not the record's first three fields under Reader A's direct-base addressing. Withdraw their use as a candidate translation vector until the actual base and record layout are validated.
+
+### 23.5 Candidate assessment
+
+Runtime observations already recorded in §20:
+- Candidate A: native object +`0x1C` was non-null and +`0x20` was index 0 across five PlayerNetwork records.
+- Candidate B: native object +`0x20` was null and +`0x24` did not form a supporting pointer/index pair.
+
+This runtime evidence agrees with Reader A and argues against Reader B for the tested TH snapshot. The hierarchy-object +`0x18` and +`0x1C` values were readable pointers, but their exact allocation/type and buffer capacities remain unverified.
+
+**Current verdict:** Candidate A is the leading layout for this TH artifact set. The matrix and parent pointers should be treated as candidate raw buffer bases, not managed arrays. Neither the 0x30-byte record semantics nor the parent-index traversal is yet runtime-confirmed. No World Position is confirmed by this investigation.
+
+### 23.6 Corrected next bounded validation
+
+The next diagnostic should not read array lengths or add an assumed +`0x10` data offset. It should:
+1. Re-resolve one current PlayerNetwork object and its managed/native Transform chain in the same snapshot.
+2. Read Candidate A's hierarchy pointer/index (+`0x1C` / +`0x20`), then the two candidate buffer pointers at hierarchy +`0x18` / +`0x1C`.
+3. Capture raw bytes at `matrixBase + index * 0x30` and the signed parent index at `parentBase + index * 4`; optionally capture the +`0x10` shifted bytes as a comparison only, never label them as the record start.
+4. Validate the root sentinel and parent-index range using repeated live records and pointer-region evidence, not a fabricated managed-array length.
+5. Keep the same registry key and verify the Player object / Transform pointers per sample; do not assume the selected key survives dictionary mutation.
+
+Stop before assigning XYZ semantics. Only after the record base, component offsets, parent chain, and bounds are independently established should the candidate translation be compared with controlled movement or Unity's world-position semantics.
