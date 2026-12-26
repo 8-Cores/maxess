@@ -856,3 +856,62 @@ This creates a second unresolved distinction beyond the rejected managed-array h
 - First archived probe: `TEST_BLOCKS/playernetwork_transform_probe.c`.
 - This probe emits `PLAYER_NETWORK` and `NEXT_TEST_ARGUMENT` for each discovered `PlayerNetwork` object. That address is the input to `transform_hierarchy_snapshot_probe`.
 - Candidate A/B output remains diagnostic; raw records are not classified as World Position.
+
+
+## 24. Corrected PlayerNetwork scan and Candidate-A multi-entity snapshot (2026-12-26)
+
+### 24.1 Class-name reader correction
+
+The corrected probe separated aligned object-pointer validation from C-string pointer validation. IL2CPP class-name strings may be unaligned; the prior shared `ptr_ok()` check incorrectly rejected valid pointers such as `0xcafe541b`. With the string-specific range check, the runtime class names resolved, including `GameFacade`, `PlayerNetwork`, `Player_TrainingHumanTarget`, `Player_TrainingHumanTarget_Stand`, `LevelVehicle`, `MatchTeam`, and `LevelIceWall`.
+
+This correction resolves the earlier false-negative class-name scan. It does not change alignment requirements for object/class/structure pointers.
+
+### 24.2 Snapshot identity and registry observations
+
+User-provided read-only output:
+- Target: `com.dts.freefireth`, ARM32 ELF32.
+- PID: `3218`.
+- `libil2cpp.so` base: `0x912c5000`.
+- GameFacade GOT slot/value and expected TypeInfo cell matched: `0x9b415120` / `0x9b6ac334`.
+- GameFacade class: `0xca358220`; class name `GameFacade`, namespace `COW`.
+- Static fields: `0xc050e990`.
+- CurrentMatchGame: `0x83761550`.
+- Replication dictionary: `0x86640090`.
+- Entries array: `0x60866000`.
+- Dictionary `_count=42`; array length 89.
+- Probe observed 85 nonnegative-hash slots while scanning the full array length. This is explicitly a diagnostic count, not the dictionary's active-entry count; it does not reconcile with `_count` and must not be represented as 85 active entities. The current probe's hash predicate / scan range remains insufficient for dictionary accounting.
+
+### 24.3 PlayerNetwork discoveries
+
+The corrected name reader found 15 objects whose resolved class name was exactly `PlayerNetwork`. All 15 had readable inherited Entity cached-Transform and managed-to-native pointer chains:
+- `PlayerNetwork +0x38` → managed Transform.
+- `managed Transform +0x08` → native Transform.
+
+The 15 dictionary indices were:
+`14, 15, 17, 18, 19, 22, 23, 24, 27, 32, 37, 38, 39, 40, 41`.
+
+All 15 chains passed the probe's pointer/range checks. This establishes a readable runtime chain for these objects in this snapshot, not their individual semantic identity, alive state, or visibility.
+
+### 24.4 Candidate A/B comparison
+
+For every one of the 15 records:
+- Candidate A native Transform +`0x1C` returned a non-null hierarchy pointer.
+- Candidate A native Transform +`0x20` returned index `0`.
+- Hierarchy +`0x18` and +`0x1C` returned readable, non-null candidate matrix and parent-buffer bases.
+- Candidate B native Transform +`0x20` returned null; +`0x24` did not form a supporting hierarchy/index pair.
+
+Candidate A's parent-index read at index zero was `0xFFFFFFFF` for all 15 records. This is consistent with a root/no-parent sentinel, but its exact semantics and buffer bounds are not independently proven.
+
+**Updated assessment:** Candidate A (+`0x1C` hierarchy pointer, +`0x20` index) is now strongly supported across 15 PlayerNetwork instances in one runtime snapshot. Candidate B is contradicted by the same observations. Treat this as a high-confidence candidate layout for this snapshot, not a complete proof of Unity's private native structure.
+
+### 24.5 Raw record pattern — semantics remain unassigned
+
+Each Candidate-A record was captured as 0x30 raw bytes at `matrixBase + index * 0x30`; since index was zero, the capture began exactly at the reported matrix base. Across records, the first three little-endian float32 words are finite and vary between entities. The word at +`0x0C` was `1.0f` in the displayed records. The four words at +`0x10` form quaternion-like values in several records; for example, the first record's four values have a norm close to one. The three words at +`0x20` were `1.0f` in the displayed records. The final word at +`0x2C` varied and was not consistently `1.0f`.
+
+This pattern is structurally suggestive of position/rotation/scale-like fields, but it is not sufficient to declare a confirmed TMatrix ABI or World Position. The unexpected +`0x2C` word, source-helper ABI uncertainty, and lack of controlled same-entity movement correlation remain unresolved. Do not use the first three floats as confirmed XYZ yet.
+
+### 24.6 Next bounded test
+
+Use one discovered `PLAYER_NETWORK` address immediately in the existing `transform_hierarchy_snapshot_probe`, preferably record 1 (`0x7f70b000`) while the same process/session is still alive. The address is process- and snapshot-specific; if the game process restarts or the target object is recycled, rerun the discovery probe rather than reusing it.
+
+The snapshot probe should re-resolve and print the chain each sample, capture the same record base and parent-index word, and compare raw bytes over time. Keep all fields unlabeled. Do not infer world position solely from plausible floats. Also keep dictionary count reconciliation separate; the current `NONNEGATIVE_HASH_SLOTS_SEEN=85` is not a validated active count.
