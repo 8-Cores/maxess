@@ -563,3 +563,40 @@ This work is a direct dependency of the parent objective's spatial leg: it tests
 It does not itself complete the parent objective. Relationship classification and dead/alive state are separate previously investigated paths; camera/projection and 2D box construction remain downstream. Do not reopen those closed paths during this Transform step.
 
 **Next action:** one corrected read-only Transform probe using the existing seven PlayerNetwork records, with no repeated GameFacade/dictionary discovery beyond the minimum needed to obtain a fresh snapshot. Stop after determining whether the managed Transform/native pointer chain is valid and whether either A/B layout has stronger structural support.
+
+## 18. Transform probe correction — optional GameFacade class metadata read failure (2026-12-26)
+
+### Latest failed run
+The user supplied this fresh runtime prefix:
+- MODULE_BASE = 0x912c5000
+- GAMEFACADE_GOT_SLOT = 0x9b415120
+- GAMEFACADE_GOT_VALUE = 0x9b6ac334
+- EXPECTED_TYPEINFO_CELL = 0x9b6ac334
+- GAMEFACADE_CLASS = 0xca358220
+- Failure: ERROR,FACADE_CLASS_METADATA_READ_FAILED
+
+The GOT slot/value and expected TypeInfo-cell equality checks passed. The run therefore reached a candidate runtime GameFacade class pointer; it failed during the subsequent class-metadata identity read. This output does not establish that the class pointer, TypeInfo indirection, or GameFacade static-fields path is invalid. It also does not yet prove that the static-fields read itself works in this snapshot.
+
+### Corrective implementation requirements
+The next complete diagnostic must remove the class-name/namespace read as a hard prerequisite:
+1. Treat the GOT → TypeInfo cell → class pointer chain as the primary class-resolution evidence, retaining the explicit address/value checks.
+2. Class identity (name / namespace) is optional diagnostics only. Read the name pointer and namespace pointer independently, then read strings independently. A failure in any optional metadata read must be printed as a diagnostic and must not abort the GameFacade path.
+3. Continue to test the known Il2CppClass.static_fields pointer at Il2CppClass +0x5C using its own exact-size read and explicit status. Do not conflate class identity-read failure with static-fields-read failure.
+4. If the static-fields pointer is readable, continue the established chain: CurrentMatchGame static field +0x04 → replication dictionary MatchGame +0x6C → entries array/count → active PlayerNetwork records.
+5. Keep PlayerNetwork accepted as Player-derived; do not return to exact-name Player filtering and do not repeat classification/death investigations.
+6. Use only pointers obtained during the current run. Preserve exact-read checks for every memory operation and print the failing address, requested byte count, ioctl return, and errno at the point of failure.
+7. Do not silently substitute a guessed class pointer or continue from a failed mandatory pointer read. If static_fields itself is unreadable, stop there and report that distinct failure.
+8. Keep Transform A/B values diagnostic only. Do not infer coordinates, array bounds, or a winning layout from pointer plausibility alone.
+
+### Error-classification rule
+The string ERROR,FACADE_CLASS_METADATA_READ_FAILED is too broad to diagnose the failing sub-read. The corrected code must distinguish at least:
+- class pointer invalid/unreadable;
+- class name-pointer read failure;
+- class namespace-pointer read failure;
+- class name string read failure;
+- namespace string read failure;
+- static_fields pointer read failure;
+- static_fields pointer null/implausible.
+
+Current status: runtime GameFacade class candidate resolved; metadata identity read failed; static-fields chain not yet tested in this run; no new Transform-layout evidence. The next step is one corrected read-only probe implementing the requirements above.
+
