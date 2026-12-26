@@ -474,3 +474,46 @@ The assignment path in `AvatarManager.Init(Player)` uses the manager's own state
 Resolve the exact Player-side virtual/helper call that supplies the non-default branch of `AvatarManager.Init(Player)`, then inspect only that callee and its immediate inputs. Compare its evidence with the already identified `GameFacade.IsSameTeam` / `GetRelationWithTrackedPlayer` and `AttackableEntity.IsSameTeamWithPlayerID` APIs. Stop when the upstream source category is established (PRI-backed entity data versus match/team state), or when the static binary no longer provides enough semantic information and a controlled teammate/opponent runtime comparison is the smallest remaining test.
 
 Do not resume a general PRI variable-ID sweep, broad offset audit, or completed transform/camera phases.
+
+
+## 16. Spatial / Unity Transform investigation — 2026-12-26
+
+### User-supplied engine-version context
+The user reports that the target is probably based on Unity 2018 with Garena modifications. Treat this as a working assumption only; the exact Unity 2018 patch/build and Garena-specific native layout have not been independently verified from the current artifacts.
+
+### Confirmed managed path
+- `Player` inherits through `AttackableEntity -> COWReplicationEntity -> ReplicationEntity -> Entity`.
+- `Entity` declares `get_CachedTransform()` at RVA `0x8101788` and `get_Position()` at RVA `0x8101858`.
+- `Entity.get_CachedTransform()` accesses/caches the managed Transform reference at `Entity + 0x38`.
+- `UnityEngine.Object`'s managed wrapper contains its cached native pointer at `+0x08`; therefore the candidate chain is Player/Entity `+0x38` -> managed Transform -> `+0x08` -> native Transform pointer. Runtime validity of a particular instance still requires a live read.
+- Native disassembly of `Entity.get_Position()` shows an IFix dispatch possibility and a fallback through Unity's Transform position getter. The IL2CPP wrapper at RVA `0x9D81404` invokes the registered `UnityEngine.Transform::get_position_Injected(UnityEngine.Vector3&)` internal call. This establishes the API route, not a remote-call mechanism.
+- `Player.GetCameraTrackableEntityPosition()` at RVA `0x6867AC8` is branch-heavy and must not be described as a trivial alias for Entity.Position.
+- `Player.GetCameraTrackableEntityTopPosition()` at RVA `0x6867E30` calls `Entity.get_Position()` in several paths, then applies further logic.
+
+### examples.txt Transform helper conflict
+Two implementations in `DOCUMENTATION/Resources/examples.txt` assume different Native Transform layouts:
+- Hypothesis A: native Transform `+0x1C` = matrix pointer; `+0x20` = transform index.
+- Hypothesis B: native Transform `+0x20` = matrix pointer; `+0x24` = transform index.
+- Both then read matrix-list pointer at matrix object `+0x18`, parent-index pointer at `+0x1C`, and use a `0x30)-byte matrix record stride with parent-index traversal.
+Neither layout is runtime-confirmed. The helper implementations must not be merged or treated as authoritative solely because they appear in examples.txt. The earlier raw-float probe did not implement the parent-matrix traversal and therefore did not invalidate the Transform path.
+
+### Current spatial evidence status
+- Managed Entity.Transform field: confirmed by dump/native getter analysis.
+- Managed-to-native cached pointer offset: supported by Unity object layout; runtime chain still needs live validation.
+- Native Transform matrix/index offsets: unresolved; competing hypotheses A/B.
+- Matrix-list and parent-index pointer offsets in the helper: example-source assumptions, not independently validated against the target runtime.
+- Parent-chain bounds / backing-array lengths: unresolved.
+- World Position: not yet runtime-proven.
+- Camera instance and view/projection matrix: not yet runtime-validated for this path.
+- World-to-Screen and 2D box construction: not yet implemented/verified.
+
+### Next bounded test
+Prepare a read-only diagnostic that obtains a live Player object from the existing TH MatchGame replication dictionary, reads its managed Transform and cached native pointer, and prints both layout hypotheses side-by-side. It must report raw pointers/words, pointer plausibility, dictionary entry count/array length, candidate matrix/index values, candidate matrix object headers, matrix-list/index-array pointers, and raw `0x30)-byte records where safe. Do not interpret record bytes as coordinates or claim an array length unless the actual backing structure establishes it. Do not calculate World Position until one layout and its parent traversal are validated.
+
+### Project progress headings
+Completed: replication registry access; Player record discovery; local/friend classification path; dead/alive field path; managed Entity.Transform path and Unity Position getter analysis.
+In progress: native Transform layout and runtime pointer-chain validation.
+Remaining: World Position validation; camera instance and projection matrix; World-to-Screen; top/bottom anchor validation; 2D bounding-box construction and end-to-end validation.
+
+### Evidence discipline
+Continue distinguishing (1) dump field declaration, (2) native implementation, (3) runtime pointer-chain validation, (4) semantic meaning, and (5) verified World Space coordinates. A candidate offset or plausible float is not a coordinate proof.
