@@ -397,7 +397,6 @@ The user confirms that this target is a **noncompetitive experimental simulation
 Phases 1–4 and the static synthesis remain closed within their stated evidence boundaries. The broad external-offset audit is frozen. No remaining offset or source expression should be examined merely for completeness.
 
 The next bounded investigation is the relationship-data lineage: determine whether `Friendly`/`Hostile` classification is derived from PRI variables owned by the actual entity or from a separate match/team model, and how the local-player identity enters that comparison. The test target is described by the user as a noncompetitive simulation, so a detached synthetic model is not required by default. Keep the investigation limited to this one missing link; use the already-closed transform/camera work only after the relationship source is understood.
-
 ### Handoff instructions
 
 1. Start from this section and the closed Phase 2, Phase 3, and Phase 4 evidence; do not restart completed phases.
@@ -517,3 +516,51 @@ Remaining: World Position validation; camera instance and projection matrix; Wor
 
 ### Evidence discipline
 Continue distinguishing (1) dump field declaration, (2) native implementation, (3) runtime pointer-chain validation, (4) semantic meaning, and (5) verified World Space coordinates. A candidate offset or plausible float is not a coordinate proof.
+## 17. Runtime registry-to-PlayerNetwork bridge and Transform probe result — 2026-12-26
+
+### 17.1 Latest read-only runtime result
+
+The latest run of the Transform-layout diagnostic successfully resolved the runtime chain:
+
+- `GameFacade` GOT slot: `0x9b512120`; GOT value and expected TypeInfo cell both: `0x9b7a9334`.
+- Runtime `GameFacade` class: `0xcda7dea0`; class identity read correctly as `COW.GameFacade`.
+- Static fields: `0xc03dd990`.
+- `CurrentMatchGame`: `0x83ec9aa0`.
+- Replication dictionary: `0x86c412a0`.
+- Dictionary count: 55; entries-array length: 89.
+- 36 active entries were enumerated. Entries 0–27 were `LevelDynamicCollider`, entry 28 was `MatchTeam`, and entries 29–35 were six `PlayerNetwork` instances (keys 30, 32, 33, 34, 35, 36, 37).
+- `EXACT_PLAYER_OBJECTS_FOUND=0` because the diagnostic's reported class filter was exact-name matching; it did not classify subclasses as Player. The run did not report any Transform candidate reads for those six objects.
+
+### 17.2 Independent metadata check — correction of the prior interpretation
+
+The current Library `dump.cs` confirms:
+
+- `PlayerNetwork : Player, IEventContext, LPMPJBMPANM` at line 1346012.
+- `Player : AttackableEntity, ...` at line 1303510.
+
+Thus the six runtime `PlayerNetwork` objects are Player-derived objects. The previous assistant's core inheritance statement was factually correct, but the earlier citation marker used in the chat was not a valid citation for this current retrieval and should not be relied on. The metadata evidence is now independently located in the current Library file.
+
+Because PlayerNetwork derives from Player, inherited Player/Entity instance fields remain part of these objects. In particular, the inherited Entity cached-Transform field at `+0x38` is a legitimate next field to inspect on a PlayerNetwork instance. This is a class-layout conclusion; it does not prove that the field is populated or that its managed/native pointer chain is valid in this runtime snapshot.
+
+### 17.3 Assessment of the latest test
+
+**Verdict: justified prerequisite, but incomplete as a Transform test.**
+
+The test was not redundant: it revalidated the complete runtime route from GameFacade through CurrentMatchGame to the heterogeneous replication dictionary, and it identified the concrete runtime record type that the next spatial probe must accept. It also exposed a test-logic defect: filtering only the exact class name `Player` excludes valid subclasses such as `PlayerNetwork`.
+
+However, this run did **not** compare Transform layouts A/B, because the exact-class filter found no Player objects and the output contains no per-PlayerNetwork Transform reads. It must not be described as runtime validation of either layout.
+
+The shortest correction is not another registry audit and not another general class scan. Reuse the already working dictionary traversal, accept `PlayerNetwork` as Player-derived based on the verified metadata inheritance, and inspect the inherited `Entity +0x38` managed Transform reference and its cached native pointer at managed Transform `+0x08`. Only if those pointers are valid should the diagnostic compare the two unresolved native layouts side-by-side:
+
+- A: native Transform matrix pointer `+0x1C`, index `+0x20`.
+- B: native Transform matrix pointer `+0x20`, index `+0x24`.
+
+This next read should remain diagnostic: report raw values and structural plausibility, not guessed coordinates. Do not calculate World Position until the matrix/list/parent-array structure and traversal bounds are independently supported.
+
+### 17.4 Parent-objective relevance and stopping rule
+
+This work is a direct dependency of the parent objective's spatial leg: it tests whether actual replicated Player-derived entities expose a usable Transform path. It is therefore a short, relevant bridge from already-established entity discovery to eventual World-Space validation.
+
+It does not itself complete the parent objective. Relationship classification and dead/alive state are separate previously investigated paths; camera/projection and 2D box construction remain downstream. Do not reopen those closed paths during this Transform step.
+
+**Next action:** one corrected read-only Transform probe using the existing six PlayerNetwork records, with no repeated GameFacade/dictionary discovery beyond the minimum needed to obtain a fresh snapshot. Stop after determining whether the managed Transform/native pointer chain is valid and whether either A/B layout has stronger structural support.
