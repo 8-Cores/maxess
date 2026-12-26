@@ -396,8 +396,7 @@ The user confirms that this target is a **noncompetitive experimental simulation
 
 Phases 1–4 and the static synthesis remain closed within their stated evidence boundaries. The broad external-offset audit is frozen. No remaining offset or source expression should be examined merely for completeness.
 
-The next bounded investigation is the relationship-data lineage: determine whether `Friendly`/`Hostile` classification is derived from PRI variables owned by the actual entity or from a separate match/team model, and how the local-player identity enters that comparison. The test target is described by the user as a noncompetitive simulation, so a detached synthetic model is not required by default. Keep the investigation limited to this one missing link; use the already-closed transform/camera work only after the relationship source is understood.
-### Handoff instructions
+The next bounded investigation is the relationship-data lineage: determine whether `Friendly`/`Hostile` classification is derived from PRI variables owned by the actual entity or from a separate match/team model, and how the local-player identity enters that comparison. The test target is described by the user as a noncompetitive simulation, so a detached synthetic model is not required by default. Keep the investigation limited to this one missing link; use the already-closed transform/camera work only after the relationship source is understood.### Handoff instructions
 
 1. Start from this section and the closed Phase 2, Phase 3, and Phase 4 evidence; do not restart completed phases.
 2. Do not ask for project artifacts already present in Library.
@@ -528,8 +527,8 @@ The latest run of the Transform-layout diagnostic successfully resolved the runt
 - `CurrentMatchGame`: `0x83ec9aa0`.
 - Replication dictionary: `0x86c412a0`.
 - Dictionary count: 55; entries-array length: 89.
-- 36 active entries were enumerated. Entries 0–27 were `LevelDynamicCollider`, entry 28 was `MatchTeam`, and entries 29–35 were six `PlayerNetwork` instances (keys 30, 32, 33, 34, 35, 36, 37).
-- `EXACT_PLAYER_OBJECTS_FOUND=0` because the diagnostic's reported class filter was exact-name matching; it did not classify subclasses as Player. The run did not report any Transform candidate reads for those six objects.
+- 36 active entries were enumerated. Entries 0–27 were `LevelDynamicCollider`, entry 28 was `MatchTeam`, and entries 29–35 were seven `PlayerNetwork` instances (keys 30, 32, 33, 34, 35, 36, 37).
+- `EXACT_PLAYER_OBJECTS_FOUND=0` because the diagnostic's reported class filter was exact-name matching; it did not classify subclasses as Player. The run did not report any Transform candidate reads for those seven objects.
 
 ### 17.2 Independent metadata check — correction of the prior interpretation
 
@@ -563,4 +562,4 @@ This work is a direct dependency of the parent objective's spatial leg: it tests
 
 It does not itself complete the parent objective. Relationship classification and dead/alive state are separate previously investigated paths; camera/projection and 2D box construction remain downstream. Do not reopen those closed paths during this Transform step.
 
-**Next action:** one corrected read-only Transform probe using the existing six PlayerNetwork records, with no repeated GameFacade/dictionary discovery beyond the minimum needed to obtain a fresh snapshot. Stop after determining whether the managed Transform/native pointer chain is valid and whether either A/B layout has stronger structural support.
+**Next action:** one corrected read-only Transform probe using the existing seven PlayerNetwork records, with no repeated GameFacade/dictionary discovery beyond the minimum needed to obtain a fresh snapshot. Stop after determining whether the managed Transform/native pointer chain is valid and whether either A/B layout has stronger structural support.
