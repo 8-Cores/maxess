@@ -632,3 +632,58 @@ Prepare one read-only correction that:
 4. Once the class name is resolved, accepts PlayerNetwork as Player-derived and continues inherited Entity+0x38 → managed Transform+0x08, then records A/B raw layout candidates only.
 No coordinates or winning native Transform layout may be claimed from this stage.
 
+## 20. Runtime PlayerNetwork Transform probe — dictionary integrity and Layout A candidate (2026-12-26)
+
+### 20.1 Runtime registry validation
+
+The latest read-only run resolved the existing chain in a fresh snapshot:
+
+- GameFacade GOT slot/value: `0x9b415120` / `0x9b6ac334`; expected TypeInfo cell matched.
+- GameFacade class: `0xca358220`; optional metadata resolved class name `GameFacade` and namespace `COW`.
+- Static fields: `0xc050e990`; CurrentMatchGame: `0x83f2e000`.
+- Replication dictionary: `0x9bf4c450`; entries array: `0x57578800`.
+- `_count=58`, `_freeCount=24`, array length 89; expected active count 34.
+- Enumerated active entries: 34; free entries: 24. Both `ACTIVE_COUNT_MATCH` and `FREE_COUNT_MATCH` are YES.
+
+**Conclusion:** the bounded dictionary traversal is internally consistent for this snapshot. It scans the declared `[0,_count)` range and correctly distinguishes active from free entries. This resolves the prior active-entry-count discrepancy for the tested snapshot.
+
+### 20.2 PlayerNetwork and managed/native Transform chain
+
+Five PlayerNetwork records were found:
+
+| Record | Dictionary index | Key | Player object | Managed Transform | Native Transform |
+|---|---:|---:|---:|---:|---:|
+| 1 | 31 | 33 | `0x6d7c0000` | `0x801a4e60` | `0x79755430` |
+| 2 | 32 | 34 | `0x6d816000` | `0x80293800` | `0x797f4760` |
+| 3 | 34 | 36 | `0x6d8b6000` | `0x8037a580` | `0x798dc630` |
+| 4 | 35 | 37 | `0x6edc2000` | `0x8164f720` | `0x8470c010` |
+| 5 | 43 | 45 | `0x577e6000` | `0x577e5ff0` | `0x6cd2f2e0` |
+
+All five records passed the probe's managed-to-native pointer-chain checks. This is runtime evidence that the inherited Entity cached-Transform path is populated for these five objects in this snapshot. It does not, by itself, establish the semantic identity or current visibility of each entity.
+
+### 20.3 Native Transform layout comparison
+
+For all five records:
+
+- Candidate A reads a non-null pointer at Native Transform +`0x1C`.
+- Candidate A reads index `0` at +`0x20`.
+- The candidate matrix object exposes plausible non-null pointers at +`0x18` (matrix list) and +`0x1C` (parent array).
+- Candidate B reads a null matrix pointer at +`0x20`; its +`0x24` word is not a valid supporting matrix/index pair.
+- The probe captured one raw `0x30)-byte current record for each candidate-A matrix list. The five records differ, while sharing a repeated tail pattern.
+
+The candidate-A parent index read was `0xFFFFFFFF` in all five cases. The probe labels the parent record outside its diagnostic bound; this is consistent with a root/no-parent sentinel for index zero, but the precise array representation and sentinel semantics remain to be independently established.
+
+**Bounded verdict:** Layout A is substantially better supported than Layout B by this runtime snapshot. However, the result is still `RAW_DATA_CAPTURED_NOT_VALIDATED`: pointer plausibility and repeated structure do not yet prove the matrix record's field semantics, that its contents encode world position, or that the helper's parent traversal is correct. Do not label any of the captured floats as XYZ coordinates yet.
+
+### 20.4 Updated spatial status and next bounded question
+
+- GameFacade → CurrentMatchGame → replication dictionary: runtime-confirmed for this snapshot.
+- Dictionary active/free accounting: internally consistent for this snapshot.
+- Five PlayerNetwork → managed Transform → native Transform chains: runtime-confirmed as readable pointer chains.
+- Native Transform Layout A: strongest candidate; Layout B is not supported by the observed values.
+- Matrix-list record semantics, backing-array bounds, and parent traversal: unresolved.
+- World Position: not yet validated.
+- Camera/view-projection matrix, World-to-Screen, anchors, and 2D boxes: downstream and not yet validated.
+
+**Next step:** validate the candidate-A matrix record structure and its backing-array bounds without assuming coordinate offsets. Establish the record's field layout and index-zero/root behavior from the target's Unity/Garena implementation or a controlled differential observation of a stable entity across known movement. Only after that should a candidate translation vector be tested against controlled world-space movement. Do not reopen dictionary enumeration, team classification, or death-state work absent contradictory evidence.
+
