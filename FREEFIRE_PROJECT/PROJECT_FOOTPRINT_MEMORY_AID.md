@@ -600,3 +600,35 @@ The string ERROR,FACADE_CLASS_METADATA_READ_FAILED is too broad to diagnose the 
 
 Current status: runtime GameFacade class candidate resolved; metadata identity read failed; static-fields chain not yet tested in this run; no new Transform-layout evidence. The next step is one corrected read-only probe implementing the requirements above.
 
+## 19. Corrected probe runtime — unaligned IL2CPP name pointers and dictionary count discrepancy (2026-12-26)
+
+### Latest successful chain
+The corrected probe now passes the previously failing GameFacade stage:
+- Module base: 0x912c5000.
+- GOT slot/value: 0x9b415120 / 0x9b6ac334; expected TypeInfo cell matched.
+- GameFacade class candidate: 0xca358220.
+- Optional metadata: namespace pointer 0xcaa70348 was read and namespace string was "COW". The class-name string was unavailable because its pointer was 0xcab5c3ef and the current generic pointer validator rejected its non-4-byte alignment.
+- static_fields: 0xc050e990.
+- CurrentMatchGame: 0x83f2e000.
+- Replication dictionary: 0x9bf4c450.
+- entries array: 0x57578800; dictionary count 58; array length 89.
+Thus the GameFacade → static_fields → CurrentMatchGame → replication dictionary path is now runtime-confirmed for this snapshot. The prior class-metadata error is resolved.
+
+### Probe defect identified
+The helper ptr_ok() requires 4-byte alignment and is being used for C-string pointers. This is invalid: IL2CPP metadata name pointers / C strings may be byte-aligned and need not satisfy the alignment condition. Examples observed in this run include 0xcafa8f01, 0xcafc5f17, and 0xcaf86aee. These were rejected before attempting the string read. Consequently:
+- PLAYERNETWORK_OBJECTS_FOUND=0 is not evidence that PlayerNetwork objects are absent.
+- No Player/Transform candidate was tested in this run.
+- The next probe must use separate validators: an address-range validator without alignment for byte/string addresses, and an aligned-pointer validator only where the target structure/access actually requires alignment. read_remote_string() must accept valid unaligned byte addresses.
+- Do not fix this by globally removing alignment checks from every structure pointer. Separate pointer semantics by use.
+
+### Dictionary count discrepancy
+The probe reported ACTIVE_ENTRIES_SEEN=65 while _count=58 and array length=89. Since the active-entry count exceeded the dictionary's declared count, do not treat 65 as a verified active count or silently accept the discrepancy. The next diagnostic should print each candidate entry's raw 16-byte record (or at minimum hash/next/key/value), report positive/nonnegative hash counts separately, and compare those counts with _count and _freeCount if the latter is read. Reconfirm the current dictionary field offsets and active-entry predicate against the actual runtime collection layout before relying on its scan. This is a bounded validation of the existing traversal, not a reason to restart the registry audit.
+
+### Next action
+Prepare one read-only correction that:
+1. Accepts unaligned string pointers and successfully resolves class names.
+2. Retains aligned/range validation for object, class, array, and structure pointers as appropriate.
+3. Audits the count/hash discrepancy with raw entry evidence and _freeCount, without broadening into unrelated fields.
+4. Once the class name is resolved, accepts PlayerNetwork as Player-derived and continues inherited Entity+0x38 → managed Transform+0x08, then records A/B raw layout candidates only.
+No coordinates or winning native Transform layout may be claimed from this stage.
+
