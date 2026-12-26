@@ -848,15 +848,35 @@ Reader A's local `TMatrix` places `position` at record offset `0x00`, `rotation`
 This creates a second unresolved distinction beyond the rejected managed-array header: either the source's record layout/base interpretation does not match the runtime buffer, the earlier +`0x10` capture was not the intended record start, or the external helper's TMatrix declaration is not the target layout. The raw runtime bytes at both base and base+`0x10` must be captured side-by-side before assigning any field semantics. Do not promote the direct-base source interpretation to a runtime fact yet.
 
 
-## Test-block archive convention (2026-12-26)
+## Test-block archive and execution protocol (2026-12-26)
 
-- Dedicated directory: `FREEFIRE_PROJECT/TEST_BLOCKS/`.
-- Store each finalized Termux C probe as its own source file, using the executable/probe name.
-- Keep the project footprint as the evidence and workflow index; do not paste full source blocks into it.
-- First archived probe: `TEST_BLOCKS/playernetwork_transform_probe.c`.
-- This probe emits `PLAYER_NETWORK` and `NEXT_TEST_ARGUMENT` for each discovered `PlayerNetwork` object. That address is the input to `transform_hierarchy_snapshot_probe`.
-- Candidate A/B output remains diagnostic; raw records are not classified as World Position.
+### Repository layout
+- Dedicated source directory: `FREEFIRE_PROJECT/TEST_BLOCKS/`.
+- One finalized, standalone source file per distinct probe, named after the probe (for example, `playernetwork_transform_probe.c`).
+- The footprint records purpose, exact execution workflow, result, interpretation, and next test. Do not paste entire source files or duplicate the same run in multiple sections.
+- Archive only the exact finalized source actually delivered. Do not fabricate an archive entry for a source that has not been supplied or verified in the repository.
 
+### Current Termux delivery and execution method
+For each new or corrected C probe, provide one complete copy-paste block in this order:
+
+1. Create/replace the source in Termux using:
+   `cat > "$HOME/<probe_name>.c" <<'EOF'`
+   followed by the complete source and closing `EOF`.
+2. Compile that exact source:
+   `clang -O2 -Wall -Wextra "$HOME/<probe_name>.c" -o "$HOME/<probe_name>"`
+3. Execute the newly compiled binary:
+   `su -c "$HOME/<probe_name> [arguments]"`
+   Include arguments only when the probe requires them. Do not run a stale executable after a compile failure.
+4. Save the exact finalized `.c` source to `FREEFIRE_PROJECT/TEST_BLOCKS/<probe_name>.c` in the same project update, and add one concise footprint ledger entry. Keep the Termux source path and repository archive path aligned by probe name.
+5. After the user returns output, update that same test entry with observed results and status. Do not create a second entry for a rerun unless it changes the experimental condition or tests a genuinely new hypothesis.
+
+### Existing archived probe
+- `TEST_BLOCKS/playernetwork_transform_probe.c`: read-only discovery of `PlayerNetwork` instances and their managed/native Transform chain; emits `PLAYER_NETWORK` / `NEXT_TEST_ARGUMENT` for a follow-up probe.
+- Its hash-slot diagnostic is not a validated dictionary active count. Keep this limitation explicit.
+- The subsequent five-snapshot hierarchy result is recorded once in §24.7. The snapshot-probe source itself is not listed as archived until its exact source is committed to this directory.
+
+### Evidence-recording format
+Every test gets a single ledger entry with: probe/source filename, question, controlled input/condition, process/build identity when available, exact result, what it establishes, what remains unproven, and the next bounded action. Separate independent runs from repeated samples within one run. Mark superseded hypotheses as rejected rather than silently deleting their history.
 
 ## 24. Corrected PlayerNetwork scan and Candidate-A multi-entity snapshot (2026-12-26)
 
@@ -937,29 +957,16 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 
 **Interpretation:** This independently strengthens the runtime stability of Candidate A's chain and supports the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
 
-**Next bounded validation:** Repeat capture for the same live entity across a controlled stationary interval and a deliberate in-game movement interval, while preserving the same process and re-resolving the complete pointer chain each sample. Compare raw bytes only; record whether the entity actually moved independently. If the process or object changes, rediscover PlayerNetwork and do not reuse these addresses.
+**Next bounded validation:** Next experiment: use the current Termux delivery workflow above to provide one complete corrected snapshot probe, compile it, and execute it with a freshly discovered PlayerNetwork address. Capture the same entity during a verified stationary interval and then a deliberate movement interval; re-resolve the complete pointer chain on every sample and compare raw bytes only. If the process or object changes, rediscover PlayerNetwork and do not reuse old addresses.
 
-## 25. Candidate A hierarchy snapshot validation (2026-12-26)
 
-User supplied the output of `transform_hierarchy_snapshot_probe` for PlayerNetwork `0x7f70b000`, with five completed snapshots. Treat these addresses as process/session-specific, not constants.
+**Exact raw record shared by all five snapshots:**
+`11 FE D8 C0 F9 E2 0D 41 F4 77 AD 42 00 00 80 3F 00 00 00 00 55 7E 68 3F 00 00 00 00 C3 50 D6 BE 00 00 80 3F 00 00 80 3F 00 00 80 3F 61 6C 65 41`.
 
-Observed in all five snapshots:
-- Managed Transform `0x818c2560`
-- Native object `0x79082aa0`
-- Hierarchy `0x7e5e9b30`
-- Transform index `0`
-- Matrix base `0x7e5e9b90`
-- Parent base `0x7e5ec350`
-- The 0x30-byte record at matrix base was byte-identical in all five reads:
-  `11 FE D8 C0 F9 E2 0D 41 F4 77 AD 42 00 00 80 3F 00 00 00 00 55 7E 68 3F 00 00 00 00 C3 50 D6 BE 00 00 80 3F 00 00 80 3F 00 00 80 3F 61 6C 65 41`
-- Parent entry at index 0 decoded as signed -1 in all five snapshots.
-- Shifted parent entry at +4 decoded as signed 3 in all five snapshots.
-- Shifted record at matrix base +0x10 was also byte-identical across snapshots.
+The shifted record at matrix base +`0x10` was also identical in all five samples. The shifted parent read at parent base +`0x10` was signed `3`; the canonical parent entry at index zero was signed `-1`. These are raw observations, not semantic labels.
 
-Interpretation:
-- This strongly validates runtime stability of Candidate A's pointer chain and index interpretation for this instance during the observation window.
-- Parent base behaves consistently with a contiguous 32-bit parent-index table; index 0 has -1 and the next entry is 3. This supports, but does not independently prove, the table interpretation.
-- The raw record is stable, but the experiment does not establish that the entity was stationary or moving. Therefore it does not establish position semantics, world-space semantics, or XYZ field offsets.
-- Do not label the first three words XYZ, nor assign quaternion/scale semantics, until movement-correlated sampling and an independent Unity getter/source cross-check.
-- Next decisive experiment: capture the same entity while deliberately stationary, then while moving in a known direction, with multiple time-separated samples; compare the 0x30-byte record and correlate candidate vector components with observed motion. Prefer a second entity as a control. Revalidate the chain and process identity in every run.
+**Consolidated assessment:** the repeated observations in the former §25 duplicate are the same five-snapshot run, not an independent experiment. They are merged here and must count as one test only. This validates pointer-chain stability during the observation window, not movement correlation or World Position semantics.
 
+## Current test execution rule (2026-12-26)
+
+The assistant must deliver each new/changed C test as one complete Termux copy-paste block: heredoc source creation under `$HOME`, `clang -O2 -Wall -Wextra` compilation, then `su -c` execution of the just-built binary (with required arguments only). The exact source must also be committed under `FREEFIRE_PROJECT/TEST_BLOCKS/`. The footprint stores a single concise ledger record per distinct test; repeated samples belong inside that test record. Never claim a source is archived unless its file exists in the repository.
