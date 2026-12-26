@@ -938,3 +938,28 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 **Interpretation:** This independently strengthens the runtime stability of Candidate A's chain and supports the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
 
 **Next bounded validation:** Repeat capture for the same live entity across a controlled stationary interval and a deliberate in-game movement interval, while preserving the same process and re-resolving the complete pointer chain each sample. Compare raw bytes only; record whether the entity actually moved independently. If the process or object changes, rediscover PlayerNetwork and do not reuse these addresses.
+
+## 25. Candidate A hierarchy snapshot validation (2026-12-26)
+
+User supplied the output of `transform_hierarchy_snapshot_probe` for PlayerNetwork `0x7f70b000`, with five completed snapshots. Treat these addresses as process/session-specific, not constants.
+
+Observed in all five snapshots:
+- Managed Transform `0x818c2560`
+- Native object `0x79082aa0`
+- Hierarchy `0x7e5e9b30`
+- Transform index `0`
+- Matrix base `0x7e5e9b90`
+- Parent base `0x7e5ec350`
+- The 0x30-byte record at matrix base was byte-identical in all five reads:
+  `11 FE D8 C0 F9 E2 0D 41 F4 77 AD 42 00 00 80 3F 00 00 00 00 55 7E 68 3F 00 00 00 00 C3 50 D6 BE 00 00 80 3F 00 00 80 3F 00 00 80 3F 61 6C 65 41`
+- Parent entry at index 0 decoded as signed -1 in all five snapshots.
+- Shifted parent entry at +4 decoded as signed 3 in all five snapshots.
+- Shifted record at matrix base +0x10 was also byte-identical across snapshots.
+
+Interpretation:
+- This strongly validates runtime stability of Candidate A's pointer chain and index interpretation for this instance during the observation window.
+- Parent base behaves consistently with a contiguous 32-bit parent-index table; index 0 has -1 and the next entry is 3. This supports, but does not independently prove, the table interpretation.
+- The raw record is stable, but the experiment does not establish that the entity was stationary or moving. Therefore it does not establish position semantics, world-space semantics, or XYZ field offsets.
+- Do not label the first three words XYZ, nor assign quaternion/scale semantics, until movement-correlated sampling and an independent Unity getter/source cross-check.
+- Next decisive experiment: capture the same entity while deliberately stationary, then while moving in a known direction, with multiple time-separated samples; compare the 0x30-byte record and correlate candidate vector components with observed motion. Prefer a second entity as a control. Revalidate the chain and process identity in every run.
+
