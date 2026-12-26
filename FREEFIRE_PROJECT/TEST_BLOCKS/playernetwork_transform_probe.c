@@ -70,7 +70,13 @@ static int g_fd = -1;
 static pid_t g_pid = -1;
 
 static int ptr_ok(uint32_t p) {
+    /* Object, class, and data pointers read as uint32_t. */
     return p >= 0x10000u && p < 0xF0000000u && (p & 3u) == 0;
+}
+
+static int string_ptr_ok(uint32_t p) {
+    /* IL2CPP class-name/namespace strings are char* and need not be aligned. */
+    return p >= 0x10000u && p < 0xF0000000u;
 }
 
 static int read_mem(uintptr_t address, void *buffer, size_t size) {
@@ -101,7 +107,7 @@ static int read_u32(uintptr_t address, uint32_t *out) {
 }
 
 static int read_remote_string(uint32_t address, char *out, size_t cap) {
-    if (!ptr_ok(address) || cap < 2) return 0;
+    if (!string_ptr_ok(address) || cap < 2) return 0;
 
     for (size_t i = 0; i < cap - 1; i++) {
         char c = 0;
@@ -123,7 +129,7 @@ static int read_class_name(uint32_t klass, char *name, size_t cap) {
     }
 
     printf("CLASS_NAME_POINTER,0x%08" PRIx32 "\n", name_ptr);
-    if (!ptr_ok(name_ptr)) {
+    if (!string_ptr_ok(name_ptr)) {
         printf("CLASS_NAME_POINTER_STATUS,INVALID\n");
         return 0;
     }
@@ -147,7 +153,7 @@ static void optional_class_metadata(uint32_t klass) {
         printf("FACADE_NAME_POINTER,READ_FAILED\n");
     } else {
         printf("FACADE_NAME_POINTER,0x%08" PRIx32 "\n", name_ptr);
-        if (ptr_ok(name_ptr) &&
+        if (string_ptr_ok(name_ptr) &&
             read_remote_string(name_ptr, name, sizeof(name)))
             printf("FACADE_CLASS_NAME,%s\n", name);
         else
@@ -162,7 +168,7 @@ static void optional_class_metadata(uint32_t klass) {
                namespace_ptr);
         if (namespace_ptr == 0)
             printf("FACADE_NAMESPACE,\n");
-        else if (ptr_ok(namespace_ptr) &&
+        else if (string_ptr_ok(namespace_ptr) &&
                  read_remote_string(namespace_ptr, namesp, sizeof(namesp)))
             printf("FACADE_NAMESPACE,%s\n", namesp);
         else
@@ -447,7 +453,7 @@ int main(void) {
         return 1;
     }
 
-    uint32_t active_entries = 0;
+    uint32_t nonnegative_hash_slots_seen = 0;
     uint32_t playernetwork_objects = 0;
     uint32_t valid_transform_chains = 0;
 
@@ -462,7 +468,7 @@ int main(void) {
             continue;
         if ((int32_t)hash < 0) continue;
 
-        active_entries++;
+        nonnegative_hash_slots_seen++;
 
         uint32_t key = 0, object = 0;
         if (!read_u32((uintptr_t)entry_address + ENTRY_KEY, &key) ||
@@ -534,12 +540,13 @@ int main(void) {
         if (r2 && r3) inspect_layout("B", native_transform, 0x20, 0x24);
     }
 
-    printf("\nACTIVE_ENTRIES_SEEN,%" PRIu32 "\n", active_entries);
+    printf("\nNONNEGATIVE_HASH_SLOTS_SEEN,%" PRIu32 "\n", nonnegative_hash_slots_seen);
     printf("PLAYERNETWORK_OBJECTS_FOUND,%" PRIu32 "\n",
            playernetwork_objects);
     printf("VALID_MANAGED_NATIVE_TRANSFORM_CHAINS,%" PRIu32 "\n",
            valid_transform_chains);
     printf("NEXT_TEST_INPUT,PLAYER_NETWORK_FIELD\n");
+    printf("NOTE,HASH_SLOT_COUNT_IS_NOT_DICTIONARY_COUNT\n");
     printf("TEST_STATUS,READ_ONLY_COMPLETE\n");
 
     close(g_fd);
