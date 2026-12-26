@@ -3,7 +3,7 @@
 **Document type:** Continuity brief / working memory / test-context ledger  
 **Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
 **Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
-**Last consolidated:** 2026-12-23
+**Last consolidated:** 2026-12-26
 **Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
 
 ---
@@ -958,7 +958,7 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 
 **Interpretation:** The repeated samples within this single run establish runtime stability of Candidate A's chain during the observation window and support the parent buffer behaving as an indexed 32-bit value array. It does not prove the meaning of `-1` or `3` beyond their observed values. Because no raw byte changed across the five samples, this run provides no movement correlation and cannot validate the first three float32 words as XYZ or World Position. It also does not establish that the target was moving during capture. Keep the record fields semantically unlabeled.
 
-**Next bounded validation:** Next experiment: finalize and upload the corrected snapshot probe to `FREEFIRE_PROJECT/TEST_BLOCKS/`, verify the archived source, then provide the repository-download → compile → execute Termux command using a freshly discovered PlayerNetwork address. Capture the same entity during a verified stationary interval and then a deliberate movement interval; re-resolve the complete pointer chain on every sample and compare raw bytes only. If the process or object changes, rediscover PlayerNetwork and do not reuse old addresses.
+**Next bounded validation:** The original five-snapshot probe source was not present in `TEST_BLOCKS/` when the repository was checked, so it is not being represented as archived. A separate read-only movement-correlation sampler has now been added as `TEST_BLOCKS/transform_motion_correlation_probe.c`. Use the existing PlayerNetwork discovery probe to obtain a fresh address in the current process, then run the sampler once during a verified stationary interval and once during deliberate movement. It re-resolves the full Candidate-A chain on each sample and prints raw bytes only.
 
 
 **Exact raw record shared by all five snapshots:**
@@ -967,3 +967,33 @@ User-provided read-only output from `transform_hierarchy_snapshot_probe`, target
 The shifted record at matrix base +`0x10` was also identical in all five samples. The shifted parent read at parent base +`0x10` was signed `3`; the canonical parent entry at index zero was signed `-1`. These are raw observations, not semantic labels.
 
 **Consolidated assessment:** the repeated observations in the former §25 duplicate are the same five-snapshot run, not an independent experiment. They are merged here and must count as one test only. This validates pointer-chain stability during the observation window, not movement correlation or World Position semantics.
+
+
+## 25. Transform motion-correlation sampler added (2026-12-26)
+
+Repository check before this addition:
+- `TEST_BLOCKS/` contained `playernetwork_transform_probe.c` only.
+- The earlier `transform_hierarchy_snapshot_probe.c` source was not present in that directory, despite the user having a compiled/local probe and having supplied its output. Do not claim that earlier probe source was archived.
+
+Added:
+- `FREEFIRE_PROJECT/TEST_BLOCKS/transform_motion_correlation_probe.c`
+- Commit: `8270012eac35a66a084145d94f8b2d82ec24adc7`
+
+Behavior:
+- Read-only ARM32 sampler for `com.dts.freefireth`.
+- Accepts a freshly discovered `PlayerNetwork` address and a phase label (`stationary` or `moving`).
+- Takes 8 samples, one second apart.
+- Re-resolves each sample's chain: PlayerNetwork +0x38 → managed Transform; managed +0x08 → native object; native +0x1C → hierarchy; native +0x20 → index; hierarchy +0x18 → matrix base; hierarchy +0x1C → parent base.
+- Reads the raw 0x30-byte record at matrix base + index*0x30 and the corresponding signed parent index.
+- Prints raw bytes and pointer-chain values without assigning XYZ, quaternion, scale, or World Position semantics.
+- Does not write to game memory and does not alter gameplay state.
+
+Termux workflow:
+1. Obtain a fresh PlayerNetwork pointer using the current `playernetwork_transform_probe`; never reuse the previous process address after restart or object replacement.
+2. Compile the new sampler with clang.
+3. Run once with phase `stationary` while the entity is kept still.
+4. Run again with phase `moving` while the same entity is deliberately moved in a known direction, using a newly verified pointer if needed.
+5. Compare samples by phase. A candidate component is only a movement-correlated field if it changes reproducibly with the controlled movement and remains stable in the stationary control. This still does not by itself prove world-space semantics.
+
+Known limitation:
+- The sampler trusts the supplied PlayerNetwork pointer to belong to the currently discovered target process. Always obtain it immediately before each phase from the discovery probe. Runtime pointers are not portable constants.
