@@ -839,3 +839,10 @@ The next diagnostic should not read array lengths or add an assumed +`0x10` data
 5. Keep the same registry key and verify the Player object / Transform pointers per sample; do not assume the selected key survives dictionary mutation.
 
 Stop before assigning XYZ semantics. Only after the record base, component offsets, parent chain, and bounds are independently established should the candidate translation be compared with controlled movement or Unity's world-position semantics.
+
+
+### 23.7 Record-offset contradiction requiring explicit resolution
+
+Reader A's local `TMatrix` places `position` at record offset `0x00`, `rotation` at `0x10`, and `scale` at `0x20`. Therefore, if its direct-base interpretation is correct, bytes at `matrixBase + 0x10` are quaternion data, not translation. The previously reported values around `-93`, `-14`, and `-295` cannot be accepted as a normalized quaternion and cannot be retained as XYZ coordinates.
+
+This creates a second unresolved distinction beyond the rejected managed-array header: either the source's record layout/base interpretation does not match the runtime buffer, the earlier +`0x10` capture was not the intended record start, or the external helper's TMatrix declaration is not the target layout. The raw runtime bytes at both base and base+`0x10` must be captured side-by-side before assigning any field semantics. Do not promote the direct-base source interpretation to a runtime fact yet.
