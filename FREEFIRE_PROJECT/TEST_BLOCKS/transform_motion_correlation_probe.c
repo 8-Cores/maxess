@@ -126,10 +126,9 @@ static int discover_player_network(uint32_t *player) {
             if (v <= UINT32_MAX) candidate = (uint32_t)v;
         } else if (!strncmp(line, "NATIVE_TRANSFORM,", 17)) {
             unsigned long v = strtoul(line + 17, NULL, 0);
-            if (candidate && v <= UINT32_MAX && ptr_ok((uint32_t)v)) {
+            if (!found && candidate && v <= UINT32_MAX && ptr_ok((uint32_t)v)) {
                 *player = candidate;
                 found = 1;
-                break;
             }
         }
     }
