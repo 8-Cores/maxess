@@ -1916,3 +1916,15 @@ The exact defect is in the new probe's string-pointer validation:
 - The new probe reintroduced the old alignment bug, causing valid PlayerNetwork class names to be rejected before the class-name comparison. This fully explains the zero count; it is not a registry or inheritance failure.
 
 The erroneous integrated source was removed from `TEST_BLOCKS`. Do not repeat player discovery or Transform tests. Reuse the already validated enumeration/identity/Transform implementation in `TEST_BLOCKS/transform_motion_correlation_probe.c` and the proven position result in §§12–13. The remaining task is to integrate those existing results with the already established camera projection math, preserving the separate string-pointer validator.
+
+## 29. Bounded manual World-to-Screen candidate probe added (2026-12-27)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/th_manual_w2s_candidate_probe.c` (commit `6ace14bc252d5a14bd187b8ef9eab59e2e9d620c`).
+
+This is a single read-only integration probe. It reuses the already established GameFacade → MatchGame → `m_ReplicationEntitis` traversal and the crucial unaligned class-name string handling (range check only; no pointer-alignment requirement). It does not reopen PlayerNetwork discovery.
+
+The probe reads the existing Candidate-A Transform record position at offsets `+0x00/+0x04/+0x08`, records the parent index as context, and reads the established native Camera View (`+0x60)), Projection (`+0xA0)), normalized viewport (`+0x3B4)), dirty flags, and Display width/height (`Display+0xD0/+0xD4`). It computes manual column-major View×Projection screen candidates using the previously established top-left screen mapping.
+
+**Critical evidence boundary:** the emitted XYZ is explicitly `UNCOMPOSED`; it is not labelled world-space. Therefore emitted screen coordinates are diagnostic candidates only. Parent-transform composition remains unimplemented/unclosed in this probe. The probe also does not invoke Unity's WorldToScreenPoint, refresh dirty matrices, draw boxes, write memory, hook, or patch.
+
+The source was committed, but a compiler syntax check has not been run in this environment. Runtime execution is pending. On runtime, first inspect matrix finite status, dirty flags, player count, and whether the projected coordinates are plausible; do not treat plausible screen coordinates alone as proof that raw record XYZ is world-space.
