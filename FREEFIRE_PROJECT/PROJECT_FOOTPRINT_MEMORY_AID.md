@@ -1030,3 +1030,19 @@ Corrected `TEST_BLOCKS/transform_motion_correlation_probe.c`:
 The earlier user command successfully entered the sampler but failed before any discovery output. Therefore no stationary/moving samples were collected and no transform-motion conclusion can be drawn.
 
 Next execution: download and compile both archived sources, then run the sampler from its absolute Termux path using `stationary`. The `moving` phase must be run only after the stationary run completes. Compare the selected `PLAYER_NETWORK` values before interpreting the two phases.
+
+
+### Runtime correction 2 — remove helper executable dependency (2026-12-27)
+
+The user reran the sampler and received:
+`execv playernetwork_transform_probe: No such file or directory`.
+The sibling-helper strategy remained fragile under the `su` execution environment: the sampler ran, but execution of the second binary failed. No registry discovery or motion samples occurred.
+
+Final architectural correction to `TEST_BLOCKS/transform_motion_correlation_probe.c`:
+- Removed the helper process, pipe, `fork/execv`, and dependence on a second executable.
+- Inlined the read-only discovery path: module base → GameFacade GOT/typeinfo validation → static fields → CurrentMatchGame → replication dictionary → PlayerNetwork class scan → cached managed Transform → native Transform.
+- Preserves the existing first-valid-PlayerNetwork selection policy and Candidate-A sampling chain.
+- The sampler is now a single standalone binary. Only this source needs downloading and compiling.
+- The 0x30-byte record remains raw data; no World Position/XYZ semantics are assigned.
+
+Both previous failures were launch/infrastructure failures, not evidence against the Transform chain. No stationary/moving dataset exists yet. Run the standalone probe once in the stationary condition, then once while moving; compare `PLAYER_NETWORK` identity across phases before interpreting raw changes.
