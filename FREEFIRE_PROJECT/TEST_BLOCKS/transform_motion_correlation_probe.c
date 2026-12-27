@@ -6,7 +6,7 @@
  *   su -c "$HOME/transform_motion_correlation_probe stationary"
  *   su -c "$HOME/transform_motion_correlation_probe moving"
  *
- * Automatically runs playernetwork_transform_probe and selects the first
+ * Executes the sibling playernetwork_transform_probe binary directly (no shell or HOME lookup) and selects the first
  * PlayerNetwork with a valid managed/native Transform chain.
  * Re-resolves the complete Candidate-A chain on every sample.
  * Does not assign semantic meaning to any raw record word.
@@ -109,13 +109,71 @@ static void print_hex(const unsigned char *data, size_t size) {
         printf("%02X%s", data[i], (i + 1 == size) ? "" : " ");
 }
 
-static int discover_player_network(uint32_t *player) {
-    FILE *fp = popen("$HOME/playernetwork_transform_probe", "r");
-    if (!fp) { fprintf(stderr, "Cannot start PlayerNetwork discovery probe.\n"); return 0; }
+static int discover_player_network(uint32_t *player, const char *self_path) {
+    char helper_path[4096];
+    size_t n = strlen(self_path);
+    if (n == 0 || n >= sizeof(helper_path)) {
+        fprintf(stderr, "Invalid sampler executable path.\\n");
+        return 0;
+    }
+
+    memcpy(helper_path, self_path, n + 1);
+    char *slash = strrchr(helper_path, '/');
+    if (slash) {
+        slash[1] = '\\0';
+        if (strlen(helper_path) + strlen("playernetwork_transform_probe") >=
+            sizeof(helper_path)) {
+            fprintf(stderr, "Discovery helper path is too long.\\n");
+            return 0;
+        }
+        strcat(helper_path, "playernetwork_transform_probe");
+    } else {
+        if (snprintf(helper_path, sizeof(helper_path),
+                     "./playernetwork_transform_probe") >=
+            (int)sizeof(helper_path)) {
+            fprintf(stderr, "Discovery helper path is too long.\\n");
+            return 0;
+        }
+    }
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        fprintf(stderr, "Cannot create discovery pipe: %s\\n", strerror(errno));
+        return 0;
+    }
+
+    pid_t child = fork();
+    if (child < 0) {
+        fprintf(stderr, "Cannot fork discovery helper: %s\\n", strerror(errno));
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return 0;
+    }
+    if (child == 0) {
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
+        close(pipefd[1]);
+        char *const args[] = { helper_path, NULL };
+        execv(helper_path, args);
+        perror("execv playernetwork_transform_probe");
+        _exit(127);
+    }
+
+    close(pipefd[1]);
+    FILE *fp = fdopen(pipefd[0], "r");
+    if (!fp) {
+        fprintf(stderr, "Cannot read discovery output: %s\\n", strerror(errno));
+        close(pipefd[0]);
+        int ignored;
+        waitpid(child, &ignored, 0);
+        return 0;
+    }
+
     char line[512];
     uint32_t candidate = 0;
     pid_t discovery_pid = -1;
     int found = 0;
+
     while (fgets(line, sizeof(line), fp)) {
         if (!strncmp(line, "PID,", 4)) {
             discovery_pid = (pid_t)strtol(line + 4, NULL, 10);
@@ -126,19 +184,31 @@ static int discover_player_network(uint32_t *player) {
             if (v <= UINT32_MAX) candidate = (uint32_t)v;
         } else if (!strncmp(line, "NATIVE_TRANSFORM,", 17)) {
             unsigned long v = strtoul(line + 17, NULL, 0);
-            if (!found && candidate && v <= UINT32_MAX && ptr_ok((uint32_t)v)) {
+            if (!found && candidate && v <= UINT32_MAX &&
+                ptr_ok((uint32_t)v)) {
                 *player = candidate;
                 found = 1;
             }
         }
     }
-    int status = pclose(fp);
-    if (discovery_pid > 0 && discovery_pid != g_pid) {
-        fprintf(stderr, "Discovery PID mismatch: %d vs %d\n", discovery_pid, g_pid);
+    fclose(fp);
+
+    int child_status = 0;
+    while (waitpid(child, &child_status, 0) < 0) {
+        if (errno == EINTR) continue;
+        fprintf(stderr, "waitpid discovery helper failed: %s\\n",
+                strerror(errno));
         return 0;
     }
-    if (!found || status != 0) {
-        fprintf(stderr, "No valid PlayerNetwork chain found (status=%d).\n", status);
+
+    if (discovery_pid > 0 && discovery_pid != g_pid) {
+        fprintf(stderr, "Discovery PID mismatch: %d vs %d\\n",
+                discovery_pid, g_pid);
+        return 0;
+    }
+    if (!found || !WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
+        fprintf(stderr, "No valid PlayerNetwork chain found (helper_status=%d).\\n",
+                child_status);
         return 0;
     }
     return 1;
@@ -238,7 +308,7 @@ int main(int argc, char **argv) {
     }
 
     uint32_t player = 0;
-    if (!discover_player_network(&player)) { close(g_fd); return 1; }
+    if (!discover_player_network(&player, argv[0])) { close(g_fd); return 1; }
     printf("TEST,TRANSFORM_MOTION_CORRELATION_PROBE\n");
     printf("MODE,READ_ONLY\nTARGET_PACKAGE,com.dts.freefireth\n");
     printf("TARGET_ABI,ARM32_ELF32\nPID,%d\n", g_pid);
