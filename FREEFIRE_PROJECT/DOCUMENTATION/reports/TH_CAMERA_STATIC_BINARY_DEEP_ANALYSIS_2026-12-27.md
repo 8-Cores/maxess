@@ -564,3 +564,15 @@ The pixelRect helper at `0x0072E878` scales the normalized rect from +0x3B4 into
 The raw values +0x4C4=1 and byte +0x4D9=0 are not referenced by the inspected helper paths and remain semantically unknown. They must not be assigned meanings based on this observation.
 
 The probe was read-only and reported no writes, calls, or hooks. This closes the normalized viewport and selected base-surface branch for this sample; the remaining camera task is to obtain numeric active output dimensions and perform a same-position manual-versus-Unity projection comparison.
+
+## 20. Global display singleton accessor and vtable target probe (2026-12-27)
+
+The global display/screen fallback reached by helper 0x0072E988 calls a Thumb accessor at libunity.so+0x002E49B8. Static Thumb decoding gives:
+
+- PC-relative literal: 0x00C40F16;
+- PC addition at the Thumb ADD instruction resolves the global slot to libunity.so+0x00F258D4;
+- the accessor dereferences that slot and returns the singleton object pointer.
+
+The caller reads the object's vtable, calls the function pointer at byte offset +0x5C, then calls the function pointer at +0x60. The first return value is stored as Rect width and the second as Rect height. These are safe operational labels from the call/dataflow; do not invent the singleton's exact class or native method names.
+
+Added read-only runtime probe FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_vtable_probe.c. It resolves the singleton from libunity base + 0x00F258D4, reads its vtable and the two method pointers, then captures 32 bytes from each method target. It makes no target calls and performs no writes, hooks, or patches. Host Clang syntax validation passed. Runtime execution is pending; use its returned method RVAs/code bytes for the next static disassembly step. Numeric dimensions are not yet directly measured.
