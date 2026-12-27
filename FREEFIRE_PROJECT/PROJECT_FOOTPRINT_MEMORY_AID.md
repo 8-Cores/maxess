@@ -1838,3 +1838,40 @@ The ICall resolver strings in the exact binary identify the corresponding Camera
 Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_projection_icall_probe.c. It reads only the two cache slots. If a pointer is already cached inside libunity.so .text, it captures 64 bytes at that target for static disassembly. It does not call the methods, populate caches, write memory, hook, or patch. Host syntax check passed with Clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only.
 
 This is the shortest next check for whether the current process has already resolved either Unity projection entry point. If either pointer is available, inspect that native handler to determine whether an independent same-position comparison can be made safely. If both are zero, do not force an engine call from an arbitrary Termux thread; retain the manually derived formula as statically supported but not yet runtime-compared against Unity's API.
+
+
+## 26. Cached native WorldToScreenPoint target disassembled (2026-12-27)
+
+The user ran `camera_projection_icall_probe.c`. Runtime result:
+
+- `WorldToScreenPoint_Injected` cache slot: `libil2cpp.so + 0x0A5BEEC4`;
+- slot address in that process: `0x9B74CEC4`;
+- cached pointer: `0xE25822B1` (Thumb);
+- pointer maps inside `libunity.so .text` to RVA `0x001BA2B0`;
+- exact 64-byte code window was captured;
+- `WorldToViewportPoint_Injected` cache slot `libil2cpp.so + 0x0A5BEF40` was zero at probe time (unresolved/not yet invoked through that wrapper; not evidence of absence);
+- probe was read-only: no calls, writes, hooks, or patches.
+
+### 26.1 Native entry-point control flow
+
+Thumb disassembly of `libunity.so + 0x001BA2B0` shows a native marshaling/dispatch path. It preserves the camera object, input position, eye selector, and output Vector3 pointer, prepares camera/viewport scratch data, and calls the ARM helper at `0x0073A7C8`. This is the resolved target reached by the injected WorldToScreenPoint wrapper, not a guessed RVA.
+
+The helper at `0x0073A7C8` calls `0x0073F78C` to assemble camera-dependent data, then calls the ARM routine at `0x006F010C` to perform the point projection and screen mapping. The helper path also consumes the native Camera normalized viewport rectangle at offsets beginning `+0x3B4`, consistent with the independently recovered Camera.rect path.
+
+### 26.2 Projection arithmetic found in native code
+
+ARM disassembly at `0x006F010C` contains explicit VFP operations:
+- multiply-accumulate sequences combine the input point components with 4×4 matrix coefficients;
+- the homogeneous denominator is assembled from the matrix's fourth row and the point's x/y/z components plus the homogeneous constant;
+- the absolute denominator is compared against a small positive threshold before division;
+- a reciprocal/division is then used to scale projected components;
+- subsequent arithmetic applies camera/viewport rectangle values and output-surface dimensions;
+- the routine writes a three-float result and returns a status value.
+
+This independently confirms that Unity's native WorldToScreenPoint path performs homogeneous projection, perspective division, and viewport/screen mapping. It is materially stronger than the prior wrapper/cache-only evidence and corroborates the manual View→Projection→divide→pixelRect sequence.
+
+### 26.3 Evidence boundary and next step
+
+The native routine has not been invoked by our Termux probes. Its arithmetic has been inspected statically from the exact runtime-resolved target and its helper chain. Thus the native algorithm is confirmed statically, but a same-world-position numeric comparison against Unity's API output is still not available. Do not call the native target from an arbitrary Termux thread; no need to force the unresolved WorldToViewportPoint cache.
+
+The shortest next step is to use the now-confirmed manual projection with already validated world positions and camera matrices, then validate geometry/visibility through controlled player movement and camera rotation. Avoid repeating cache-slot, viewport, display-dimension, or matrix-layout probes.
