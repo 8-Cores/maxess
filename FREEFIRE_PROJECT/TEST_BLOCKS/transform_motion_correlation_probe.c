@@ -139,9 +139,9 @@ static int read_remote_string(uint32_t address, char *out, size_t cap) {
         char ch = 0;
         if (!read_mem((uintptr_t)address + i, &ch, 1)) return 0;
         out[i] = ch;
-        if (ch == '\\0') return 1;
+        if (ch == '\0') return 1;
     }
-    out[cap - 1] = '\\0';
+    out[cap - 1] = '\0';
     return 1;
 }
 
