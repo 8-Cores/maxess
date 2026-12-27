@@ -659,3 +659,47 @@ The associated ICall resolver strings are present in the exact libil2cpp binary.
 Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_projection_icall_probe.c. It reads only the two global cache slots and, if already populated with a pointer inside libunity.so .text, captures 64 bytes for static disassembly. It never invokes either engine method, writes memory, hooks, or patches. Host Clang syntax validation passed with -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only.
 
 Next: inspect any cached native target returned by the probe. If both are zero, do not invoke Unity engine code from an arbitrary Termux thread merely to populate them. The manual matrix formula is statically supported, but a same-position runtime comparison against Unity's API remains open.
+
+
+## 24. Runtime-resolved WorldToScreenPoint native path (2026-12-27)
+
+### 24.1 Runtime cache evidence
+
+The user executed `camera_projection_icall_probe.c` and returned:
+
+- WorldToScreenPoint_Injected cache slot RVA in libil2cpp: `0x0A5BEEC4`;
+- runtime slot address: `0x9B74CEC4`;
+- cached target: `0xE25822B1`, Thumb;
+- target module: `libunity.so`;
+- target RVA: `0x001BA2B0`;
+- exact target code window: 64 bytes;
+- WorldToViewportPoint_Injected slot RVA `0x0A5BEF40` remained zero.
+
+The nonzero target directly proves that this process had resolved WorldToScreenPoint_Injected to executable Unity code. The zero WorldToViewportPoint slot means only unresolved/not yet invoked through that wrapper at the sample time.
+
+### 24.2 Disassembled call chain
+
+Thumb disassembly at `libunity.so + 0x001BA2B0` shows the native target preserving the camera object, input Vector3 pointer, eye selector, and output Vector3 pointer. It constructs temporary camera-related arguments and calls ARM helper `0x0073A7C8`.
+
+ARM disassembly of `0x0073A7C8` shows it calling `0x0073F78C` to prepare camera data, then calling `0x006F010C`. The camera preparation path reads the normalized viewport rectangle beginning at native Camera offset `+0x3B4`, consistent with the separately recovered Camera.rect implementation.
+
+### 24.3 Native projection implementation
+
+The routine at `0x006F010C` is not a simple forwarding stub. Its VFP instruction sequence:
+1. Loads point components and matrix coefficients.
+2. Forms homogeneous projected components using multiply-accumulate operations.
+3. Forms the homogeneous denominator from the fourth matrix row.
+4. Takes the denominator's absolute value and compares it against a small threshold before perspective division.
+5. Uses reciprocal/division arithmetic to scale the projected components.
+6. Applies viewport rectangle and output-dimension values.
+7. Writes a three-component result and returns a status indicator.
+
+The instruction-level structure confirms that Unity's native WorldToScreenPoint path performs the same essential stages as the manually derived method: matrix projection, perspective divide, and viewport-to-screen conversion. It independently supports the column-vector / homogeneous-coordinate interpretation already established from Matrix4x4 metadata, operator disassembly, and the captured perspective coefficients.
+
+### 24.4 What is and is not closed
+
+**Closed statically:** the runtime-resolved injected target, its helper chain, the presence of native matrix arithmetic, a guarded perspective divide, and viewport/screen mapping.
+
+**Not yet runtime-compared:** numerical equality between our manually calculated screen coordinates and Unity's WorldToScreenPoint result for the exact same world-space point. The native target was not called by the read-only probe. Do not invoke it from an arbitrary Termux thread merely to obtain a comparison.
+
+Next step: proceed with manual W2S using the already validated player world positions and captured camera matrices, then validate its output under controlled movement and camera rotation. Do not repeat the already-resolved cache, display, viewport, or matrix-layout probes.
