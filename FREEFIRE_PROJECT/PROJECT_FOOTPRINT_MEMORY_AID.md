@@ -1875,3 +1875,28 @@ This independently confirms that Unity's native WorldToScreenPoint path performs
 The native routine has not been invoked by our Termux probes. Its arithmetic has been inspected statically from the exact runtime-resolved target and its helper chain. Thus the native algorithm is confirmed statically, but a same-world-position numeric comparison against Unity's API output is still not available. Do not call the native target from an arbitrary Termux thread; no need to force the unresolved WorldToViewportPoint cache.
 
 The shortest next step is to use the now-confirmed manual projection with already validated world positions and camera matrices, then validate geometry/visibility through controlled player movement and camera rotation. Avoid repeating cache-slot, viewport, display-dimension, or matrix-layout probes.
+
+
+## 27. Integrated player world-to-screen probe prepared (2026-12-27)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/player_world_to_screen_probe.c` (latest blob SHA `fe45e82aebd4368cac82b72cb377ba39a2c06072`).
+
+The single read-only probe integrates the already established chains:
+
+1. `GameFacade → MatchGame → m_Match / m_ReplicationEntitis` to enumerate actual `PlayerNetwork` objects and retain the established local/teammate identity labels.
+2. `PlayerNetwork+0x38 → managed Transform+0x08 → native Transform`, then native hierarchy `+0x1C`, index `+0x20`, hierarchy matrixList `+0x18`, and matrixIndices `+0x1C`.
+3. Reads each 0x30 transform record using the previously validated Candidate-A layout: position at +0x00, quaternion at +0x10, scale at +0x20. It emits both local XYZ and the parent-composed world-position candidate, including parent depth. Parent composition is explicitly marked candidate pending controlled runtime validation; it is not silently promoted to a confirmed world-position result.
+4. Reads the active native Camera matrices at +0x60/+0xA0, normalized Camera.rect at +0x3B4, and Display width/height through the already resolved singleton slot and fields.
+5. Computes `View × worldPosition`, then `Projection × viewPosition`, performs the guarded perspective divide, maps through the normalized viewport and measured display dimensions, and reports top-left-origin screen coordinates, clip.w, and viewport inclusion.
+
+The probe samples five times at 250 ms intervals. It does not call Unity's WorldToScreenPoint or any other engine method, and it performs no writes, hooks, or patches. It does not create or draw an overlay.
+
+Output interpretation:
+- `local_xyz`: raw Candidate-A transform-record position;
+- `world_xyz`: hierarchy-composed candidate;
+- `screen_xy`: manual W2S result in top-left screen coordinates;
+- `clip_w`: homogeneous denominator; nonpositive/near-zero values are rejected;
+- `inside_viewport`: whether the projected point lies inside the active camera viewport;
+- `NOT_TEAMMATE` remains a relationship label, not proof of enemy status.
+
+Runtime execution is pending. The first returned output should be checked for plausible parent depth, finite coordinates, sensible local/world differences, positive clip.w for visible players, and coherent screen-coordinate movement as the camera rotates. Do not repeat the completed camera discovery probes.
