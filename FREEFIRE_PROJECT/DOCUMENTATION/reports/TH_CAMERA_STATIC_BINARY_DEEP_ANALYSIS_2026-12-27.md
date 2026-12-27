@@ -428,3 +428,73 @@ Require finite intermediates and `clip.w > 0` before division. Unity screen coor
 ### 16.4 Next bounded validation
 
 Camera chain and matrix slot offsets are sufficiently established. The next task is not another offset scan: obtain the actual pixelRect and compare manual Projection×View coordinates for an already-resolved player world position against Unity's WorldToScreenPoint/WorldToViewportPoint result for the same position, if the existing read-only runtime architecture can safely access those engine methods. Confirm y-origin and clipping behavior before implementing 2D boxes. No 2D-box implementation should be treated as validated before this comparison.
+
+
+## 17. PixelRect semantics and native handler resolution boundary (2026-12-27)
+
+### 17.1 PixelRect versus normalized rect
+
+The target dump.cs declares:
+- `Camera.rect` → `NativeProperty("NormalizedViewportRect")`.
+- `Camera.pixelRect` → `NativeProperty("ScreenViewportRect")`.
+
+UnityEngine.Rect fields are exactly four float32 values, laid out as x/y/width/height at offsets 0x00/0x04/0x08/0x0C.
+
+The public pixelRect getter is RVA `0x9D1DF9C`. Its injected implementation is RVA `0x9D1E00C`. ARM32 disassembly of the public wrapper shows a 16-byte output area and a call to the injected wrapper. The injected wrapper resolves a cached internal-call function pointer and dispatches to it with Camera + output buffer. No pixelRect math is performed by these IL2CPP wrappers.
+
+The camera dimensions have direct managed wrappers:
+- `get_pixelWidth`: RVA `0x9D1E060`, `FreeFunction("CameraScripting::GetPixelWidth", HasExplicitThis=True)`.
+- `get_pixelHeight`: RVA `0x9D1E0AC`, `FreeFunction("CameraScripting::GetPixelHeight", HasExplicitThis=True)`.
+
+### 17.2 Static cache-slot recovery
+
+The wrapper instructions use PC-relative literals to address their process-global cached function pointer slots in libil2cpp.so. Resolving both the read and write address paths gives:
+- pixelWidth cache: `0x0A5BEE44`
+- pixelHeight cache: `0x0A5BEE48`
+- pixelRect_Injected cache: `0x0A5BEEAC`
+
+These addresses are not Camera offsets. They are global lazy-resolution slots. When a slot is zero, the corresponding managed wrapper has not yet cached the result of the internal-call resolver; zero does not prove the native function does not exist.
+
+### 17.3 New bounded read-only probe
+
+Added repository source:
+`FREEFIRE_PROJECT/TEST_BLOCKS/camera_icall_cache_probe.c`
+
+It:
+1. resolves the current libil2cpp.so and libunity.so module bases;
+2. reads only the three cache slots above;
+3. reports null/non-null pointer state and ARM/Thumb mode;
+4. if a pointer resolves inside libunity.so .text, reads a 64-byte code window for offline disassembly.
+
+It never invokes the target function, modifies memory, or installs a hook. Host Clang syntax validation passed:
+`clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only`.
+
+Commit adding the test source:
+`369e9079d325a43a9bc02f3ee91a7a88a141a183`.
+
+### 17.4 Screen-coordinate convention from exact-version API docs
+
+Unity 2018.4 documentation confirms:
+- `Camera.rect` is normalized viewport placement (left/bottom 0 to right/top 1).
+- `Camera.pixelRect` is camera placement in pixel coordinates.
+- `WorldToViewportPoint` returns normalized coordinates relative to the camera, with bottom-left origin.
+- `WorldToScreenPoint` returns screen pixel coordinates with bottom-left origin; its returned z is camera distance in world units.
+
+Therefore the manual NDC-to-viewport-to-pixelRect mapping is:
+```
+u = (ndcX + 1) / 2
+v = (ndcY + 1) / 2
+screenX = pixelRect.x + u * pixelRect.width
+screenY = pixelRect.y + v * pixelRect.height
+```
+Then convert y to the actual overlay's top-left origin using the actual full-display or viewport-local height, depending on overlay coordinate space. Require finite values and `clip.w > 0`. The clip-space `clip.z/clip.w` must not be confused with WorldToScreenPoint's z distance.
+
+Exact-version references:
+- Camera.pixelRect: https://docs.unity3d.com/es/2018.4/ScriptReference/Camera-pixelRect.html
+- Camera.rect: https://docs.unity3d.com/kr/2018.4/ScriptReference/Camera-rect.html
+- Camera.WorldToViewportPoint: https://docs.unity3d.com/jp/2018.4/ScriptReference/Camera.WorldToViewportPoint.html
+- Camera.WorldToScreenPoint: https://docs.unity3d.com/jp/2018.4/ScriptReference/Camera.WorldToScreenPoint.html
+
+### 17.5 Current boundary and next step
+
+No actual pixelRect values or targetTexture state have yet been observed. The projection matrix aspect ratio is only a ratio check, not proof of a full-screen viewport or zero pixelRect offset. Run the one cache-slot probe. If the pixelRect pointer has already been resolved, its native handler can be disassembled from the captured code address. If unresolved, no function is called to populate it; exact handler recovery remains dependent on symbols or another static/runtime evidence source. Do not mark the World-to-Screen mapping fully validated until a same-position matrix/API coordinate comparison confirms it.
