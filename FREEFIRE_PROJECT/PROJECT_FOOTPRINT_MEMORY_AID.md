@@ -1383,3 +1383,14 @@ Managed-to-native Camera pointer chain is now statically closed for the normal n
 MatchGame+0x78 → CameraControllerManager → get_GameCamera fallback → manager+0x10 Camera → inherited Camera/Object+0x08 m_CachedPtr → native Unity Camera.
 
 Native C++ Camera matrix-storage offsets (View/Projection/VP) remain unresolved. The next static artifact required is the matching libunity.sym.so; the next runtime branch, only if symbols do not resolve the handlers, is a narrow read-only validation using the actual TH native Camera pointer. Do not transplant MAX ARM64 matrix offsets.
+
+## 16. Exact Unity symbol artifact acquisition status (2026-12-27)
+
+- Official Unity release identity for the engine library: Unity 2018.4.12f1, changeset `59ddc4c59b4f`. Official release page: https://unity.com/releases/editor/whats-new/2018.4.12f1
+- Official Windows Android Support installer candidate: https://download.unity3d.com/download_unity/59ddc4c59b4f/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2018.4.12f1.exe
+- Expected non-engine-stripped symbol path: `Editor/Data/PlaybackEngines/AndroidPlayer/Variations/il2cpp/Release/Symbols/armeabi-v7a/libunity.sym.so`.
+- Important: if the app used IL2CPP + Strip Engine Code, Unity's documentation says libunity symbols must come from the game's generated `*.symbols.zip`, not the generic Editor installation. The target build's Strip Engine Code setting is currently unknown; neither APK nor symbols.zip is present in the project folder.
+- Candidate acceptance criteria are exact: Build ID `16b9c376b85a7dc0` and GNU debuglink CRC32 `0x1989E037`, with ARM32/armeabi-v7a + IL2CPP + Release variant. No file matching those checks has yet been acquired.
+- UnityCsReference `2018.4` branch is a 2018.4.36f1 snapshot, not the target 2018.4.12f1 patch. Its Camera bindings identify native header dependencies (Camera.h / RenderManager.h) and extern APIs only; they do not supply C++ member offsets. Use as contextual cross-check, never exact-build native layout evidence.
+- New detailed section: §13–§14 of `DOCUMENTATION/reports/TH_CAMERA_STATIC_BINARY_DEEP_ANALYSIS_2026-12-27.md`.
+- Current conclusion unchanged: TH managed-to-native Camera pointer chain is statically closed for the ordinary no-patch fallback; native View/Projection/VP storage offsets remain unresolved until the exact symbol file or further runtime evidence is available.
