@@ -6,8 +6,8 @@
  *   su -c "$HOME/transform_motion_correlation_probe stationary"
  *   su -c "$HOME/transform_motion_correlation_probe moving"
  *
- * Executes the sibling playernetwork_transform_probe binary directly (no shell or HOME lookup) and selects the first
- * PlayerNetwork with a valid managed/native Transform chain.
+ * Discovers PlayerNetwork directly from the live replication dictionary;
+ * no helper executable or shell/path dependency is used.
  * Re-resolves the complete Candidate-A chain on every sample.
  * Does not assign semantic meaning to any raw record word.
  */
@@ -20,7 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -36,6 +35,29 @@
 #define NATIVE_INDEX_OFFSET     0x20u
 #define HIERARCHY_MATRIX_OFFSET 0x18u
 #define HIERARCHY_PARENT_OFFSET 0x1Cu
+
+#define OP_MODULE_BASE 0x803
+#define GAMEFACADE_GOT_RVA       0x0A150120u
+#define GAMEFACADE_TYPEINFO_RVA  0x0A3E7334u
+#define CLASS_NAME_OFFSET        0x08u
+#define CLASS_STATIC_FIELDS      0x5Cu
+#define CURRENT_MATCH_GAME       0x04u
+#define MATCH_REPLICATION_DICT   0x6Cu
+#define DICT_ENTRIES             0x0Cu
+#define DICT_COUNT               0x10u
+#define ARRAY_LENGTH             0x0Cu
+#define ARRAY_DATA               0x10u
+#define ENTRY_STRIDE             0x10u
+#define ENTRY_HASH               0x00u
+#define ENTRY_VALUE              0x0Cu
+#define ENTITY_CACHED_TRANSFORM  0x38u
+#define CLASS_SCAN_LIMIT         10000u
+
+typedef struct {
+    pid_t pid;
+    char *name;
+    uintptr_t base;
+} ModuleBase;
 
 typedef struct {
     pid_t pid;
@@ -110,110 +132,115 @@ static void print_hex(const unsigned char *data, size_t size) {
         printf("%02X%s", data[i], (i + 1 == size) ? "" : " ");
 }
 
-static int discover_player_network(uint32_t *player, const char *self_path) {
-    char helper_path[4096];
-    size_t n = strlen(self_path);
-    if (n == 0 || n >= sizeof(helper_path)) {
-        fprintf(stderr, "Invalid sampler executable path.\\n");
-        return 0;
-    }
 
-    memcpy(helper_path, self_path, n + 1);
-    char *slash = strrchr(helper_path, '/');
-    if (slash) {
-        slash[1] = '\\0';
-        if (strlen(helper_path) + strlen("playernetwork_transform_probe") >=
-            sizeof(helper_path)) {
-            fprintf(stderr, "Discovery helper path is too long.\\n");
-            return 0;
-        }
-        strcat(helper_path, "playernetwork_transform_probe");
-    } else {
-        if (snprintf(helper_path, sizeof(helper_path),
-                     "./playernetwork_transform_probe") >=
-            (int)sizeof(helper_path)) {
-            fprintf(stderr, "Discovery helper path is too long.\\n");
-            return 0;
-        }
+static int read_remote_string(uint32_t address, char *out, size_t cap) {
+    if (address < 0x10000u || address >= 0xF0000000u || cap < 2) return 0;
+    for (size_t i = 0; i < cap - 1; ++i) {
+        char ch = 0;
+        if (!read_mem((uintptr_t)address + i, &ch, 1)) return 0;
+        out[i] = ch;
+        if (ch == '\\0') return 1;
     }
-
-    int pipefd[2];
-    if (pipe(pipefd) != 0) {
-        fprintf(stderr, "Cannot create discovery pipe: %s\\n", strerror(errno));
-        return 0;
-    }
-
-    pid_t child = fork();
-    if (child < 0) {
-        fprintf(stderr, "Cannot fork discovery helper: %s\\n", strerror(errno));
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return 0;
-    }
-    if (child == 0) {
-        close(pipefd[0]);
-        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
-        close(pipefd[1]);
-        char *const args[] = { helper_path, NULL };
-        execv(helper_path, args);
-        perror("execv playernetwork_transform_probe");
-        _exit(127);
-    }
-
-    close(pipefd[1]);
-    FILE *fp = fdopen(pipefd[0], "r");
-    if (!fp) {
-        fprintf(stderr, "Cannot read discovery output: %s\\n", strerror(errno));
-        close(pipefd[0]);
-        int ignored;
-        waitpid(child, &ignored, 0);
-        return 0;
-    }
-
-    char line[512];
-    uint32_t candidate = 0;
-    pid_t discovery_pid = -1;
-    int found = 0;
-
-    while (fgets(line, sizeof(line), fp)) {
-        if (!strncmp(line, "PID,", 4)) {
-            discovery_pid = (pid_t)strtol(line + 4, NULL, 10);
-        } else if (!strncmp(line, "PLAYERNETWORK_RECORD,", 21)) {
-            candidate = 0;
-        } else if (!strncmp(line, "PLAYER_NETWORK,", 15)) {
-            unsigned long v = strtoul(line + 15, NULL, 0);
-            if (v <= UINT32_MAX) candidate = (uint32_t)v;
-        } else if (!strncmp(line, "NATIVE_TRANSFORM,", 17)) {
-            unsigned long v = strtoul(line + 17, NULL, 0);
-            if (!found && candidate && v <= UINT32_MAX &&
-                ptr_ok((uint32_t)v)) {
-                *player = candidate;
-                found = 1;
-            }
-        }
-    }
-    fclose(fp);
-
-    int child_status = 0;
-    while (waitpid(child, &child_status, 0) < 0) {
-        if (errno == EINTR) continue;
-        fprintf(stderr, "waitpid discovery helper failed: %s\\n",
-                strerror(errno));
-        return 0;
-    }
-
-    if (discovery_pid > 0 && discovery_pid != g_pid) {
-        fprintf(stderr, "Discovery PID mismatch: %d vs %d\\n",
-                discovery_pid, g_pid);
-        return 0;
-    }
-    if (!found || !WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
-        fprintf(stderr, "No valid PlayerNetwork chain found (helper_status=%d).\\n",
-                child_status);
-        return 0;
-    }
+    out[cap - 1] = '\\0';
     return 1;
 }
+
+static int get_module_base(uintptr_t *base) {
+    ModuleBase req;
+    memset(&req, 0, sizeof(req));
+    char module_name[] = "libil2cpp.so";
+    req.pid = g_pid;
+    req.name = module_name;
+    errno = 0;
+    int ret = ioctl(g_fd, OP_MODULE_BASE, &req);
+    if (ret != 0 || req.base == 0) {
+        fprintf(stderr, "MODULE_BASE_FAILED,ret=%d,errno=%d\\n", ret, errno);
+        return 0;
+    }
+    *base = req.base;
+    printf("MODULE_BASE,0x%08" PRIxPTR "\\n", *base);
+    return 1;
+}
+
+/* Discover directly from GameFacade -> CurrentMatchGame -> replication dictionary.
+ * This is the same first-valid-PlayerNetwork policy as the archived helper. */
+static int discover_player_network(uint32_t *player) {
+    uintptr_t module_base = 0;
+    if (!get_module_base(&module_base)) return 0;
+
+    uint32_t got_value = 0, facade_class = 0, static_fields = 0;
+    uint64_t got_slot = (uint64_t)module_base + GAMEFACADE_GOT_RVA;
+    uint64_t expected_cell = (uint64_t)module_base + GAMEFACADE_TYPEINFO_RVA;
+    if (got_slot > UINT32_MAX || expected_cell > UINT32_MAX ||
+        !read_u32((uintptr_t)got_slot, &got_value) ||
+        got_value != (uint32_t)expected_cell) {
+        fprintf(stderr, "GAMEFACADE_TYPEINFO_CELL_MISMATCH_OR_READ_FAILURE\\n");
+        return 0;
+    }
+    if (!read_u32(got_value, &facade_class) || !ptr_ok(facade_class) ||
+        !read_u32((uintptr_t)facade_class + CLASS_STATIC_FIELDS, &static_fields) ||
+        !ptr_ok(static_fields)) {
+        fprintf(stderr, "GAMEFACADE_CLASS_OR_STATIC_FIELDS_INVALID\\n");
+        return 0;
+    }
+
+    uint32_t match_game = 0, dictionary = 0, entries = 0, count = 0, length = 0;
+    if (!read_u32((uintptr_t)static_fields + CURRENT_MATCH_GAME, &match_game) ||
+        !ptr_ok(match_game) ||
+        !read_u32((uintptr_t)match_game + MATCH_REPLICATION_DICT, &dictionary) ||
+        !ptr_ok(dictionary) ||
+        !read_u32((uintptr_t)dictionary + DICT_ENTRIES, &entries) ||
+        !ptr_ok(entries) ||
+        !read_u32((uintptr_t)dictionary + DICT_COUNT, &count) ||
+        !read_u32((uintptr_t)entries + ARRAY_LENGTH, &length) ||
+        count > CLASS_SCAN_LIMIT || length > CLASS_SCAN_LIMIT || count > length) {
+        fprintf(stderr, "REPLICATION_DICTIONARY_HEADER_INVALID\\n");
+        return 0;
+    }
+    printf("REPLICATION_DICTIONARY,0x%08" PRIx32 "\\n", dictionary);
+    printf("DICTIONARY_COUNT,%" PRIu32 "\\nDICTIONARY_ARRAY_LENGTH,%" PRIu32 "\\n",
+           count, length);
+
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < length; ++i) {
+        uint64_t entry = (uint64_t)entries + ARRAY_DATA + (uint64_t)i * ENTRY_STRIDE;
+        if (entry > UINT32_MAX) break;
+        uint32_t hash = 0, object = 0, klass = 0, name_ptr = 0;
+        if (!read_u32((uintptr_t)entry + ENTRY_HASH, &hash) ||
+            (int32_t)hash < 0 ||
+            !read_u32((uintptr_t)entry + ENTRY_VALUE, &object) ||
+            !ptr_ok(object) ||
+            !read_u32(object, &klass) || !ptr_ok(klass) ||
+            !read_u32((uintptr_t)klass + CLASS_NAME_OFFSET, &name_ptr))
+            continue;
+
+        char class_name[96] = {0};
+        if (!read_remote_string(name_ptr, class_name, sizeof(class_name)) ||
+            strcmp(class_name, "PlayerNetwork") != 0)
+            continue;
+
+        uint32_t managed = 0, native = 0;
+        if (!read_u32((uintptr_t)object + ENTITY_CACHED_TRANSFORM, &managed) ||
+            !ptr_ok(managed) ||
+            !read_u32((uintptr_t)managed + MANAGED_NATIVE_OFFSET, &native) ||
+            !ptr_ok(native))
+            continue;
+
+        ++found;
+        *player = object;
+        printf("PLAYER_NETWORK,0x%08" PRIx32 "\\n", object);
+        printf("PLAYER_DICTIONARY_INDEX,%" PRIu32 "\\n", i);
+        printf("PLAYER_CLASS_NAME,%s\\n", class_name);
+        printf("MANAGED_TRANSFORM,0x%08" PRIx32 "\\n", managed);
+        printf("NATIVE_TRANSFORM,0x%08" PRIx32 "\\n", native);
+        break;
+    }
+
+    printf("PLAYERNETWORK_VALID_CHAINS_FOUND,%" PRIu32 "\\n", found);
+    if (!found) fprintf(stderr, "No valid PlayerNetwork chain found in registry.\\n");
+    return found != 0;
+}
+
 static int take_sample(uint32_t player, unsigned sample,
                        const char *phase, const struct timespec *start) {
     uint32_t managed = 0, native = 0, hierarchy = 0, index = 0;
@@ -309,7 +336,7 @@ int main(int argc, char **argv) {
     }
 
     uint32_t player = 0;
-    if (!discover_player_network(&player, argv[0])) { close(g_fd); return 1; }
+    if (!discover_player_network(&player)) { close(g_fd); return 1; }
     printf("TEST,TRANSFORM_MOTION_CORRELATION_PROBE\n");
     printf("MODE,READ_ONLY\nTARGET_PACKAGE,com.dts.freefireth\n");
     printf("TARGET_ABI,ARM32_ELF32\nPID,%d\n", g_pid);
