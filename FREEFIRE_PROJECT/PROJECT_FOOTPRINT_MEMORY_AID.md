@@ -1062,3 +1062,34 @@ Verified current repository source `TEST_BLOCKS/transform_motion_correlation_pro
 - No memory discovery or stationary/moving samples were collected in this run.
 
 Next run must delete the old local source and binary, download the current repository source, assert that helper-launch strings are absent, compile that exact path, and only then execute the standalone binary. Do not interpret any previous output as Transform-chain evidence.
+
+
+### Stationary sampling result 1 (2026-12-27)
+
+User successfully ran the standalone `transform_motion_correlation_probe` in `stationary` mode. Runtime:
+- PID: `19153`
+- Module base: `0x911d5000`
+- Replication dictionary: `0x865ac030`; count/array length both `37`.
+- Automatically selected PlayerNetwork: `0x621ff000`, dictionary index `14`, class `PlayerNetwork`.
+- Managed Transform: `0x7fd4ac30`; native object: `0x6baf90a0`.
+- Hierarchy: `0x645ebf80`; matrix base: `0x645ebfe0`; parent base: `0x645ed420`.
+- Transform index: `0`; signed parent index: `-1`.
+- All 8 samples completed; 0 failures; every sample reported exact 0x30-byte record reads.
+- The complete pointer chain remained unchanged across all 8 samples.
+
+Raw-record behavior:
+- Samples 1–6 were byte-for-byte identical:
+  `4C 37 2F 41 D7 A3 10 41 9C C4 9A 42 FC 87 35 3E 00 00 00 00 FB F1 7B 3F 00 00 00 00 FC 87 35 3E 00 00 80 3F 00 00 80 3F 00 00 80 3F 65 41 76 61`
+- Samples 7–8 were byte-for-byte identical to each other but differed from samples 1–6:
+  `C5 20 3B 42 8F C2 09 41 A0 DA 8B 42 92 F7 71 3F 00 00 00 00 15 30 A7 3E 00 00 00 00 90 F7 71 3F 00 00 80 3F 00 00 80 3F 00 00 80 3F 65 41 76 61`
+- Thus the stationary-labelled run contains a discrete record change between samples 6 and 7, while the pointer chain and transform index remain stable.
+
+Interpretation limits:
+- This validates repeatable runtime access to the selected PlayerNetwork's Candidate-A record location and shows that the 0x30-byte record is not immutable.
+- It does NOT establish that the selected dictionary entry is the user's controlled player, that the record's first three words are XYZ, or that they are World Position.
+- The stationary control is not yet clean: the record changed late in the run. Possible explanations include movement/state update of the auto-selected entity or another runtime update; the current data cannot distinguish them.
+- No moving-phase dataset has yet been reported. Do not infer movement correlation or position semantics until the moving run is compared, with the same `PLAYER_NETWORK` address and same process/session context.
+
+### Source warning correction (2026-12-27)
+
+The successful compile emitted multi-character constant warnings because two NUL character literals in `read_remote_string` were written as `'\\\\0'` instead of `'\\0'`. Corrected both literals in `TEST_BLOCKS/transform_motion_correlation_probe.c`; this is a source-quality fix and does not alter the memory-reading logic.
