@@ -498,3 +498,49 @@ Exact-version references:
 ### 17.5 Current boundary and next step
 
 No actual pixelRect values or targetTexture state have yet been observed. The projection matrix aspect ratio is only a ratio check, not proof of a full-screen viewport or zero pixelRect offset. Run the one cache-slot probe. If the pixelRect pointer has already been resolved, its native handler can be disassembled from the captured code address. If unresolved, no function is called to populate it; exact handler recovery remains dependent on symbols or another static/runtime evidence source. Do not mark the World-to-Screen mapping fully validated until a same-position matrix/API coordinate comparison confirms it.
+
+
+## 18. Resolved pixelRect handler and normalized viewport storage (2026-12-27)
+
+### 18.1 Runtime-resolved native handlers
+
+The user's cache probe returned three nonzero pointers inside libunity.so .text:
+- pixelRect_Injected: Thumb pointer `0xE2581A21`, RVA `0x001B9A20`.
+- pixelWidth: Thumb pointer `0xE2581AD9`, RVA `0x001B9AD8`.
+- pixelHeight: Thumb pointer `0xE2581B71`, RVA `0x001B9B70`.
+
+The 64-byte runtime code windows match the corresponding bytes in the exact current libunity.so image. This closes the native internal-call target resolution for these three getters. The cache probe only read pointers and code bytes; it did not call the target functions.
+
+### 18.2 pixelRect native implementation
+
+Disassembly of `0x001B9A20` shows that the resolved pixelRect handler delegates to ARM helper `0x0072E878`. That helper:
+1. calls `0x0072E988` to obtain the base output-surface rectangle;
+2. loads four float32 values from the camera object at decimal offset 948 (`0x3B4`);
+3. scales the normalized viewport rectangle into the base output rectangle;
+4. clamps/intersects the resulting rectangle with the base output bounds;
+5. returns the resulting 16-byte Rect.
+
+The four-float field at `NativeCamera+0x3B4` therefore strongly maps to `Camera.rect` / `NormalizedViewportRect`, not to pixelRect. This is directly consistent with the dump.cs property annotation and the native helper's use of those four values as normalized x/y/width/height.
+
+Helper `0x0072E988` chooses the base output bounds according to camera render-target/display state. Its control flow examines camera-associated state at offsets including `+0x32C`, `+0x330`, and `+0x378`, then obtains width/height from the active target/display or screen path. These raw offsets remain unnamed until further evidence maps their fields.
+
+### 18.3 pixelWidth / pixelHeight corroboration
+
+The resolved pixelWidth handler at `0x001B9AD8` calls `0x0072EBA0` and returns the helper's Rect width at output offset `+0x08`. The pixelHeight handler at `0x001B9B70` calls the same helper and returns height at `+0x0C`. This supports the interpretation that the shared helper computes the active output-surface rectangle dimensions.
+
+### 18.4 New runtime probe
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/camera_viewport_state_probe.c`.
+
+The read-only probe resolves the current TH native Camera and reads:
+- the 16-byte candidate normalized viewport Rect at `+0x3B4`;
+- raw context words at `+0x32C`, `+0x330`, `+0x378`, and `+0x4C4`;
+- raw byte at `+0x4D9`.
+
+It does not assign semantics to the context words and does not write memory, call target functions, hook, or patch. Host Clang syntax validation passed with `-std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only`. The runtime probe has not yet been run.
+
+Final source update commit: `7f63f1540d997b9021448bdce7dc6d9841b11d88`.
+
+### 18.5 Remaining boundary
+
+The normalized viewport input is strongly recovered, but the active base output surface is still selected through render-target/display state. Do not equate it with the full physical display or assume a null targetTexture without runtime evidence. The next bounded step is to inspect the viewport-state probe output, identify the active base-surface branch, and then perform a same-position manual-versus-Unity WorldToScreen comparison.
