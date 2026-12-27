@@ -1726,3 +1726,29 @@ Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_vtable_probe.c. It reads:
 - 32 raw code bytes at each method target.
 
 It does not invoke either method and does not write, hook, or patch target memory. Host syntax check passed with Clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only. The runtime probe is saved but has not yet been run by the user. Its output will let us identify the concrete native targets and decide whether their dimensions can be read directly without calling target code.
+
+## 23. Display dimension getters resolved to direct object fields (2026-12-27)
+
+### 23.1 User runtime vtable result
+
+The user ran camera_display_vtable_probe against PID 15214, libunity base 0xE23C8000, singleton slot 0xE32ED8D4, Display object 0xDF477EE0, and vtable 0xE32839BC. The virtual targets were:
+- width slot +0x5C: Thumb pointer 0xE282F227, RVA 0x00467226;
+- height slot +0x60: Thumb pointer 0xE282F22D, RVA 0x0046722C.
+
+Both code windows were read exactly (32 bytes each).
+
+### 23.2 Binary proof of backing fields
+
+Disassembly of libunity.so at the corresponding RVAs gives:
+- 0x00467226: `ldr.w r0, [r0, #0xd0] ; bx lr`;
+- 0x0046722C: `ldr.w r0, [r0, #0xd4] ; bx lr`.
+
+These are direct ARM/Thumb getters. With the Display object passed in r0, the first returns the 32-bit value stored at DisplayObject+0xD0, and the second returns the 32-bit value at DisplayObject+0xD4. Combined with the caller dataflow already recovered in helper 0x0072E988, these fields are the active fallback output width and height respectively. This mapping is now statically resolved; numeric runtime values remain to be sampled.
+
+### 23.3 Numeric read probe
+
+Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_dimensions_probe.c. It resolves the libunity singleton at RVA 0x00F258D4, reads the Display object pointer, then reads +0xD0 and +0xD4 five times at 50 ms intervals. It does not invoke the virtual getters or any target code and performs no writes, hooks, or patches. Host Clang syntax check passed with -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only. Runtime execution is pending.
+
+### 23.4 Projection next step
+
+Once the user returns width/height, pixelRect for the observed full normalized viewport is (0,0,width,height). Then validate the exact matrix convention and coordinate mapping with a same-world-position comparison against Unity WorldToScreenPoint or WorldToViewportPoint. Do not infer the pixel dimensions from the earlier 720x1612 diagnostics alone.
