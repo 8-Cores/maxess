@@ -1752,3 +1752,30 @@ Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_dimensions_probe.c. It resolve
 ### 23.4 Projection next step
 
 Once the user returns width/height, pixelRect for the observed full normalized viewport is (0,0,width,height). Then validate the exact matrix convention and coordinate mapping with a same-world-position comparison against Unity WorldToScreenPoint or WorldToViewportPoint. Do not infer the pixel dimensions from the earlier 720x1612 diagnostics alone.
+
+## 24. Runtime display dimensions and numeric pixelRect resolved (2026-12-27)
+
+The user ran `camera_display_dimensions_probe.c` against the same Unity display singleton previously resolved by vtable and binary analysis. Runtime output:
+
+- libunity base: `0xE23C8000`;
+- singleton slot: `0xE32ED8D4`;
+- Display object: `0xDF477EE0`;
+- width field address: `0xDF477FB0` = DisplayObject+`0xD0`;
+- height field address: `0xDF477FB4` = DisplayObject+`0xD4`;
+- all five samples: width `1612`, height `720`;
+- values remained identical across the five samples; range check passed.
+
+This is direct runtime evidence for the numeric dimensions read from the exact fields returned by the native pixelRect fallback getters. Combined with the same session's normalized Camera.rect=(0,0,1,1), and the statically recovered pixelRect scaling/clamping path, the resulting camera pixelRect for this sample is:
+
+```
+x = 0
+y = 0
+width = 1612
+height = 720
+```
+
+The display orientation in this runtime sample is therefore landscape (1612×720). Correct the earlier working assumption that treated 720×1612 as the active dimensions. The Projection matrix aspect term is consistent: `0.7736207 / 1.732051 ≈ 0.44677 ≈ 720/1612`. This ratio was previously misread as portrait evidence; it is actually the height-to-width ratio for the measured landscape surface.
+
+Evidence boundary: the numeric fields were read directly; pixelRect itself was not obtained by calling Unity's getter. Its numeric result is derived from the verified native helper path plus the runtime full normalized rect and measured display dimensions. The probe made no calls, writes, hooks, or patches.
+
+Next bounded task: resolve a safe same-position comparison between manual matrix projection and Unity's WorldToScreenPoint/WorldToViewportPoint result. Do not repeat display, viewport, or matrix-slot discovery.
