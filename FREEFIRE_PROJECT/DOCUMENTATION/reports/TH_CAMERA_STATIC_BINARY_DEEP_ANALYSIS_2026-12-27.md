@@ -725,16 +725,12 @@ Five snapshots are taken at 250 ms intervals. The code is strictly read-only: no
 No further camera cache, viewport, display, or matrix-layout discovery is needed. The next review should use this one probe's output to decide whether the world-position composition and resulting screen coordinates are coherent.
 
 
-## 26. Integrated probe failure: PlayerNetwork is not a ReplicationEntity value type (2026-12-27)
+## 26. Integrated probe failure — unaligned IL2CPP class-name pointer (2026-12-27)
 
-The first integrated probe returned a valid MatchGame/replication-dictionary context (count 44, entries array length 89) but zero values whose exact class name was `PlayerNetwork`.
+The first integrated probe returned a valid MatchGame/replication-dictionary context (count 44, entries array length 89) but zero values whose resolved class name was `PlayerNetwork`.
 
-This is explained by the TH type hierarchy in dump.cs:
-- `MatchGame.m_ReplicationEntitis` is `Dictionary<uint, ReplicationEntity>`;
-- `ReplicationEntity : Entity`;
-- `Player : AttackableEntity`;
-- `PlayerNetwork : Player`.
+**Correction:** PlayerNetwork enumeration from `MatchGame.m_ReplicationEntitis` at `+0x6C` was already established by archived probes and must not be reopened. The inheritance path is `PlayerNetwork : Player : AttackableEntity : COWReplicationEntity : ReplicationEntity : Entity`, so PlayerNetwork values are compatible with the dictionary's declared base type.
 
-PlayerNetwork is therefore not a subclass of ReplicationEntity. The probe's direct exact-class filter was structurally invalid. Its zero count is not evidence that there are no players, nor does it invalidate the camera matrix/projection findings. However, the probe did not reach position extraction or projection for any player.
+The exact new-probe defect was that `read_remote_string()` called the aligned `ptr_ok()` predicate on an IL2CPP class-name `char*`. Such strings may be unaligned. The established `playernetwork_transform_probe.c` uses `string_ptr_ok()` to validate the address range without requiring alignment, and the established `transform_motion_correlation_probe.c` also reads class-name strings without an alignment restriction. The integrated probe accidentally reintroduced the previously corrected bug, rejecting valid class-name pointers before comparing the string.
 
-The erroneous probe file was removed from `FREEFIRE_PROJECT/TEST_BLOCKS/`. Do not reuse it. The replacement must first recover the correct Player/PlayerNetwork collection path from TH player-management/match-state structures and independently verify it against the already observed local-player pointer and Player-typed collections. Keep the ReplicationEntity and LReplicationEntity dictionaries conceptually separate.
+Thus `PLAYERNETWORK_COUNT=0` was a class-name reader failure, not a registry-layout or inheritance problem. The erroneous integrated source was removed. Do not repeat PlayerNetwork discovery, identity classification, or Transform tests; reuse the archived, validated `transform_motion_correlation_probe.c` and the accepted Candidate-A XYZ result. The integration should consume those established paths and retain the unaligned string-pointer correction.
