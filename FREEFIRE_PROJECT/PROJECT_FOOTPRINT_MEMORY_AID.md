@@ -1164,3 +1164,30 @@ User supplied an auto-discovered moving-phase run followed by explicit-address s
 - The later registry lookup failure means the old address is no longer a currently validated target. Obtain a fresh address from auto discovery for any new experiment; never assume runtime pointers persist.
 
 **Next bounded action:** do not repeat another stationary run against the stale address. The next useful experiment requires a fresh PlayerNetwork selected and independently confirmed to be the entity being moved, then a deliberate movement interval on that same still-registered object. If the user cannot identify the selected entity from current discovery output, improve deterministic entity selection before collecting another motion pair.
+
+
+### Transform sampler upgraded to enumerate and classify all PlayerNetwork entries (2026-12-27)
+
+The previous first-valid-object sampler was replaced in-place at `TEST_BLOCKS/transform_motion_correlation_probe.c` with an all-entity identity/Transform survey. This avoids silently selecting the first dictionary object and removes the need for the user to supply a raw PlayerNetwork address.
+
+**Identity path used (TH ARM32 evidence already established):**
+- MatchGame.m_Match at `MatchGame+0x50`; local-player pointer at `m_Match+0x94`.
+- Player owns AvatarManager at `Player+0x544`; AvatarManager's IUmaAvatar member is at `+0xA8`; UMAAvatarBase stores UMAData at `+0x14`.
+- UMAData.isLocalPlayer is byte `+0x58`; UMAData.isTeammate is byte `+0x59`.
+- The sampler checks both direct pointer equality against the local-player pointer and the UMA local flag. Teammate status is reported from the teammate flag.
+
+**New sampler behavior:**
+- Enumerates every PlayerNetwork class instance in MatchGame.m_ReplicationEntitis (`MatchGame+0x6C`), up to 128 entries.
+- Prints a discovery identity row for every PlayerNetwork: dictionary index, object address, local-pointer match, avatar-chain availability, isLocalPlayer, isTeammate, and derived identity label.
+- Samples Candidate-A Transform chain and exact raw 0x30-byte record for every discovered PlayerNetwork over 8 one-second intervals.
+- Keeps entries with unavailable avatar flags visible as UNKNOWN rather than silently dropping them.
+- Labels non-local `isTeammate=0` as `NOT_TEAMMATE`, not `ENEMY`; the flag alone is not proof of hostile faction.
+- Adds explicit identity-conflict label if pointer comparison says local but UMA local flag says false.
+- Corrects newline escapes in discovery output so records print on separate lines.
+- Still read-only; no field semantics are assigned to the 0x30-byte record.
+
+**Important interpretation boundary:** the sampler's identity flags are avatar/presentation state; static/native evidence confirms their storage and write site, but not that the teammate value is itself the authoritative server-replication source. The parent objective's replication-authority question remains separate. This probe is for deterministic entity identity and transform-record comparison only.
+
+**Current execution:** download the source from the repository, compile with clang, then run exactly one phase (`stationary` or `moving`). It now prints all PlayerNetwork candidates and all their sample records. Do not pass an address argument; the updated CLI accepts only the phase.
+
+Source commit: 97f7dfe7f643f74dd53a6ed63a67c0e6093a9d5f.
