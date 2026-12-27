@@ -635,7 +635,7 @@ int main(void) {
                     entity_complete++;
                 }
             } else {
-                printf(",projection_status,%s",
+                printf(",projection_status=%s",
                        camera_ok ? "POSITION_UNAVAILABLE" : "CAMERA_UNAVAILABLE");
             }
             putchar('\n');
