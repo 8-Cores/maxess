@@ -703,3 +703,23 @@ The instruction-level structure confirms that Unity's native WorldToScreenPoint 
 **Not yet runtime-compared:** numerical equality between our manually calculated screen coordinates and Unity's WorldToScreenPoint result for the exact same world-space point. The native target was not called by the read-only probe. Do not invoke it from an arbitrary Termux thread merely to obtain a comparison.
 
 Next step: proceed with manual W2S using the already validated player world positions and captured camera matrices, then validate its output under controlled movement and camera rotation. Do not repeat the already-resolved cache, display, viewport, or matrix-layout probes.
+
+
+## 25. Integrated read-only player World-to-Screen probe prepared (2026-12-27)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/player_world_to_screen_probe.c`.
+
+The probe combines the established TH runtime chains without invoking engine code:
+
+- Enumerates `PlayerNetwork` objects from `MatchGame.m_ReplicationEntitis` and emits the current local/teammate relationship labels.
+- Resolves each player's Candidate-A Transform chain and reads its 0x30 hierarchy record.
+- Interprets record position (+0x00), quaternion (+0x10), and scale (+0x20), then composes ancestor transforms to produce a **candidate** world position. Both raw local XYZ and composed XYZ are printed, with parent depth, so the composition hypothesis remains auditable.
+- Reads native Camera View (+0x60), Projection (+0xA0), normalized viewport Rect (+0x3B4), and the Display dimensions from the already established singleton path.
+- Applies the independently established column-major matrix-times-column-vector convention and maps the perspective-divided result through the normalized viewport to top-left-origin screen coordinates.
+- Emits clip.w, projected screen XY, and whether the point lies inside the camera viewport.
+
+Five snapshots are taken at 250 ms intervals. The code is strictly read-only: no Unity method invocation, writes, hooks, patches, or overlay rendering.
+
+**Validation boundary:** the camera matrix convention, projection path, viewport mapping, and dimension source are already supported by prior static/runtime evidence. The new integration's runtime output is still pending. In particular, ancestor-composed world XYZ must be checked against controlled player movement and camera rotation before treating it as closed. The probe intentionally labels it `COMPOSED_CANDIDATE`.
+
+No further camera cache, viewport, display, or matrix-layout discovery is needed. The next review should use this one probe's output to decide whether the world-position composition and resulting screen coordinates are coherent.
