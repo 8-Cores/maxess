@@ -1591,3 +1591,52 @@ Official Unity 2018.4 references:
 ### 19.4 Remaining boundary
 
 The actual runtime `pixelRect` values and whether this camera has a non-null `targetTexture` are still unknown. Do not assume a full-screen viewport or that `pixelRect=(0,0,720,1612)` merely because the projection aspect is consistent with that display ratio. The next action is the narrow read-only ICall-cache probe; if the pixelRect cache has a resolved pointer, disassemble the native handler. If it is zero, the wrapper has not yet supplied a cached handler pointer, and exact native handler recovery still needs symbols or a separate evidence source. A coordinate-comparison runtime capture remains necessary before declaring World-to-Screen fully validated.
+
+
+## 20. TH pixelRect native implementation and normalized viewport field (2026-12-27)
+
+### 20.1 Runtime internal-call resolution result
+
+The user ran `camera_icall_cache_probe.c`. All three IL2CPP global internal-call cache slots were resolved and pointed into the current libunity.so .text:
+- `Camera.get_pixelRect_Injected`: pointer `0xE2581A21`, Thumb, RVA `0x001B9A20`.
+- `Camera.get_pixelWidth`: pointer `0xE2581AD9`, Thumb, RVA `0x001B9AD8`.
+- `Camera.get_pixelHeight`: pointer `0xE2581B71`, Thumb, RVA `0x001B9B70`.
+
+The runtime code windows exactly match the inspected libunity.so image at those RVAs. This independently establishes the native handlers selected by the IL2CPP cache slots; no function was invoked by the probe.
+
+### 20.2 Native pixelRect calculation path
+
+ARM/Thumb disassembly of the resolved handlers and their helpers establishes:
+- Handler `0x001B9A20` delegates pixel-rectangle construction to ARM helper `0x0072E878`.
+- Helper `0x0072E878` calls `0x0072E988` to obtain the base output-surface rectangle, then reads four float32 values directly from `Camera + 948 decimal = Camera + 0x3B4`.
+- Those four values are used as normalized viewport x/y/width/height: the helper scales the viewport into the base output rectangle and clamps/intersects the resulting bounds against that base rectangle before writing the 16-byte Rect output.
+- Helper `0x0072E988` resolves the base output bounds according to the active camera output path. Its branches inspect camera-associated render-target/display state and obtain output dimensions from the relevant target/display or screen path. Raw offsets used by this logic include `+0x32C`, `+0x330`, and `+0x378`; these context words are not yet assigned stable field names.
+- Therefore pixelRect is computed, not read from a dedicated fixed Rect slot. Its normalized viewport input is the four-float field at native Camera `+0x3B4`.
+
+The association of `NativeCamera+0x3B4` with managed `Camera.rect` / `NormalizedViewportRect` is strong: dump.cs explicitly labels Camera.rect with that native property name, and the pixelRect implementation consumes exactly four floats at this offset as normalized viewport coordinates. Treat it as a strongly recovered native field, not as the pixelRect itself.
+
+### 20.3 pixelWidth and pixelHeight cross-check
+
+Resolved handlers:
+- `0x001B9AD8` (`pixelWidth`) calls helper `0x0072EBA0`, then returns the Rect width component at output offset `+0x08`.
+- `0x001B9B70` (`pixelHeight`) calls the same helper, then returns the Rect height component at output offset `+0x0C`.
+
+This independently corroborates that the shared helper computes the current output rectangle dimensions and that pixelWidth/pixelHeight correspond to its width/height.
+
+### 20.4 New bounded read-only runtime probe
+
+Added:
+`FREEFIRE_PROJECT/TEST_BLOCKS/camera_viewport_state_probe.c`
+
+It resolves the already-established TH Camera chain and reads:
+- 16 bytes at native Camera `+0x3B4`, interpreted only as four float32 values plus raw hex;
+- raw 32-bit context words at `+0x32C`, `+0x330`, `+0x378`, and `+0x4C4`;
+- raw byte at `+0x4D9`.
+
+The context words are deliberately emitted without semantic labels. The test performs no writes, calls, hooks, or patches. Host Clang syntax check passed with `-std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only`. It has not been executed by the user yet.
+
+Final probe source update commit: `7f63f1540d997b9021448bdce7dc6d9841b11d88`.
+
+### 20.5 Remaining work
+
+The normalized viewport input is now strongly located at `+0x3B4`. The actual pixelRect still depends on the base output rectangle selected by the render-target/display path. Next, inspect the probe's normalized rect and raw context values, then resolve which base-surface branch is active. Do not assume the base surface is the full physical display or that targetTexture is null until evidence supports it. Only then finalize the pixelRect conversion and compare manual World-to-Screen against Unity's API result.
