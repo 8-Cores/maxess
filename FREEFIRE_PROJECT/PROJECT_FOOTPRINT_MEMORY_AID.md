@@ -1458,3 +1458,71 @@ Run the single read-only snapshot probe while gently rotating the in-game camera
 4. whether all 16 floats in each slot are finite and structurally plausible.
 
 This is a bounded confirmation of the two recovered slots, not another offset scan. Do not proceed to 2D box calculations until the captured matrices and the viewport/pixelRect convention are consistent.
+
+
+## 18. TH Camera matrix runtime snapshot and World-to-Screen API path (2026-12-27)
+
+### 18.1 Snapshot result
+
+The user executed the repository probe `FREEFIRE_PROJECT/TEST_BLOCKS/camera_matrix_snapshot_probe.c`. It completed all eight expected samples.
+
+Stable pointer chain across the capture:
+- CameraControllerManager: `0x896623c0`
+- managed Camera: `0x82eb1160`
+- native Camera: `0x6a4ffe90`
+- View slot: `0x6a4ffef0` (= native Camera + `0x60`)
+- Projection slot: `0x6a4fff30` (= native Camera + `0xA0`)
+
+All 16 float32 elements in both matrices were finite in all eight samples. View changed across the capture, including orientation changes, while Projection remained bitwise identical in all eight samples.
+
+Observed update flags:
+- View-associated byte `+0x49E`: `1` in all eight samples.
+- Projection-associated byte `+0x49C`: `0` in all eight samples.
+
+Interpretation:
+- Runtime behavior strongly corroborates that `+0x60` is the active View/world-to-camera matrix slot and `+0xA0` is the active Projection matrix slot.
+- Projection was stable and structurally plausible. Its diagonal terms were approximately `0.7736207` and `1.732051`; their ratio is approximately `0.44677`, consistent with the portrait aspect ratio used in the earlier 720×1612 display diagnostics. The vertical focal term corresponds to approximately 60° vertical FOV.
+- The View slot changed live despite its associated flag remaining `1`. This means the byte must not be interpreted simplistically as “matrix is stale”; it may be a persistent dirty/update state or have more nuanced semantics. Because the external probe does not invoke the native getter, the raw-read versus getter-refreshed equivalence remains unproven.
+- No separate ViewProjection slot was found or tested.
+
+### 18.2 World-to-Screen and pixelRect wrappers
+
+Further ARM32 disassembly of the existing libil2cpp methods establishes the following call path:
+
+- Public `Camera.WorldToScreenPoint(Vector3)`: RVA `0x9D1EB54`; it initializes a Vector3 output, sets the eye selector to `2`, and calls `WorldToScreenPoint_Injected` at `0x9D1E764`.
+- `Camera.MonoOrStereoscopicEye.Mono` is explicitly `2` in dump.cs. Thus the one-argument public overload uses the Mono eye.
+- Public `Camera.WorldToViewportPoint(Vector3)`: RVA `0x9D1EBA0`; it calls `WorldToViewportPoint_Injected` at `0x9D1E860`, also with Mono eye `2`.
+- `Camera.get_pixelRect()`: RVA `0x9D1DF9C`; it allocates a 16-byte output buffer, calls `get_pixelRect_Injected` at `0x9D1E00C`, then copies the 16-byte Rect to the caller's output.
+- The Rect output therefore has four float32 components; its semantic fields are x, y, width, height.
+- These wrappers resolve cached Unity internal-call function pointers. The actual projection and pixel-rect calculations execute in libunity, not in the managed wrapper.
+
+### 18.3 Matrix convention and projection equations
+
+The runtime matrices match Unity Matrix4x4's column-major storage order. For a raw 16-float array `a`, logical rows are:
+- row 0: `a[0], a[4], a[8], a[12]`
+- row 1: `a[1], a[5], a[9], a[13]`
+- row 2: `a[2], a[6], a[10], a[14]`
+- row 3: `a[3], a[7], a[11], a[15]`
+
+For a world position `w = (x,y,z,1)`, the expected manual pipeline is:
+1. `v = View × w`
+2. `c = Projection × v`
+3. Require finite values and `c.w > 0` before perspective division.
+4. `ndcX = c.x / c.w`; `ndcY = c.y / c.w`.
+5. Convert to camera pixelRect coordinates:
+   `screenX = pixelRect.x + (ndcX + 1) × pixelRect.width / 2`
+   `screenYBottom = pixelRect.y + (ndcY + 1) × pixelRect.height / 2`.
+6. For a top-left-origin Android overlay, convert vertical coordinate using the actual screen/display height:
+   `screenYTop = displayHeight - screenYBottom`.
+
+The Unity WorldToScreenPoint result is the independent engine reference for x/y. Its returned z is not the clip-space `c.z/c.w`; do not use clip-space depth as the API's distance output. For 2D boxes, use the x/y coordinates and reject points behind the camera or outside the chosen clipping policy.
+
+### 18.4 Current decision
+
+The matrix offsets and camera chain are no longer the blocker. The next narrow task is a single runtime comparison using already-proven player World Position data:
+- read the camera's actual pixelRect;
+- compute manual `Projection × View` screen coordinates from a captured player world position;
+- compare against Unity's WorldToScreenPoint/WorldToViewportPoint result for that same position if a safe existing runtime path is available;
+- establish display-height/Y-origin and viewport clipping behavior.
+
+Do not create a new broad camera-offset scan. Do not assume pixelRect equals the full physical display until read. Do not build 2D boxes until this coordinate comparison is consistent.
