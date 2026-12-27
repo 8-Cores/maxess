@@ -1014,3 +1014,19 @@ Updated source commit: `dbb92bb326be611e71fb64a9642b1e5582816c0f`.
 
 Important experimental constraint:
 - Automatic selection means first valid PlayerNetwork in current registry order. Registry order may differ between stationary and moving runs. Compare the reported selected pointer and discovery record context across phases; if the selected entity differs, the pair cannot establish movement correlation and must be repeated with a deterministic selection criterion.
+
+
+### Runtime correction — helper path resolution (2026-12-27)
+
+User run exposed a concrete defect in the archived sampler:
+`popen("$HOME/playernetwork_transform_probe", "r")` expanded `$HOME` in the child shell launched under `su`. In this environment it resolved to `//playernetwork_transform_probe`, so discovery never ran; the subsequent “No valid PlayerNetwork chain” was only a downstream consequence, not a failed memory-chain observation.
+
+Corrected `TEST_BLOCKS/transform_motion_correlation_probe.c`:
+- Derives the discovery helper path from the sampler executable's own `argv[0]`, so both binaries are expected beside each other under Termux `$HOME`.
+- Replaces shell-based `popen()` with `pipe()` + `fork()` + `execv()`; no `HOME` expansion or shell path interpretation is involved.
+- Continues parsing the helper's PID and first PlayerNetwork record with a valid native Transform, drains stdout fully, and checks the child exit status.
+- The memory-reading logic and Candidate-A offsets are unchanged; this correction only repairs helper process launch.
+
+The earlier user command successfully entered the sampler but failed before any discovery output. Therefore no stationary/moving samples were collected and no transform-motion conclusion can be drawn.
+
+Next execution: download and compile both archived sources, then run the sampler from its absolute Termux path using `stationary`. The `moving` phase must be run only after the stationary run completes. Compare the selected `PLAYER_NETWORK` values before interpreting the two phases.
