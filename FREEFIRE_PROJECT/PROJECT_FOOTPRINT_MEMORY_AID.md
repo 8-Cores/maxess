@@ -1132,3 +1132,35 @@ User-provided output from the updated sampler, stationary phase:
 - The output excerpt did not include the discovery header with the selected PlayerNetwork address, so record the managed/native chain identity but do not assert a PlayerNetwork address from this excerpt.
 
 Next bounded step: use the exact PlayerNetwork address from the full discovery header of this same run for a controlled moving phase, keeping the same process/session and entity. Independently verify that the entity is actually stationary/moving during each labeled phase. Compare the same three-float tuple only after matching the entity and control condition; preserve the full raw record as primary evidence.
+
+
+### Same-entity moving/stationary comparison — stable record; later registry validation failure (2026-12-27)
+
+User supplied an auto-discovered moving-phase run followed by explicit-address stationary validation:
+
+**Moving-labelled run**
+- Selected PlayerNetwork=0x83df6000; PID was not included in this excerpt.
+- Managed Transform 0x7fb664f0; native object 0x6b4146e0; hierarchy 0x6b8090c0; transform index 0.
+- Matrix base / record address 0x6b809120; parent base 0x6b80a380; parent index -1.
+- All 8 samples completed with zero failures.
+- The complete 0x30-byte record was identical in all eight samples:
+`D7 E3 85 42 CE C7 37 41 FC A9 89 41 00 00 80 3F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 3F 00 00 80 3F 00 00 80 3F 00 00 80 3F 61 6C 65 41`.
+
+**Explicit stationary-labelled run on the same address**
+- Explicit lookup validated PlayerNetwork=0x83df6000, class name PlayerNetwork, dictionary index 12, and the same managed/native Transform chain.
+- Runtime PID 19153; module base 0x911d5000; replication dictionary 0x86ce37e0; dictionary count 40, array length 89.
+- All 8 samples completed with zero failures.
+- The pointer chain, transform index, parent index, and entire 0x30-byte raw record were identical to the moving-labelled run above.
+- User explicitly stated they were stationary during this run.
+
+**Subsequent explicit retry**
+- Re-running stationary against 0x83df6000 returned No valid PlayerNetwork chain found in registry; the output excerpt was truncated after reporting dictionary count 41 and array length 89.
+- This is a failed current-registry validation, not proof that the old object address is still valid or that the Transform chain itself failed. The registry/runtime state may have changed; do not reuse this pointer without fresh discovery and validation.
+
+**Interpretation**
+- The paired moving/stationary-labelled captures do not show any byte-level difference in the selected entity's 0x30 record. Since the user confirmed being stationary only for the stationary phase, the moving phase does not establish that this selected PlayerNetwork was actually moving. The result therefore fails to demonstrate movement correlation; it does not falsify Candidate A or prove that the record is not a transform.
+- The same 0x30 record and same chain were read successfully across both runs, supporting repeatable access to this particular record during those windows.
+- No field semantics are assigned. In particular, do not label the first three float32 words as XYZ or World Position.
+- The later registry lookup failure means the old address is no longer a currently validated target. Obtain a fresh address from auto discovery for any new experiment; never assume runtime pointers persist.
+
+**Next bounded action:** do not repeat another stationary run against the stale address. The next useful experiment requires a fresh PlayerNetwork selected and independently confirmed to be the entity being moved, then a deliberate movement interval on that same still-registered object. If the user cannot identify the selected entity from current discovery output, improve deterministic entity selection before collecting another motion pair.
