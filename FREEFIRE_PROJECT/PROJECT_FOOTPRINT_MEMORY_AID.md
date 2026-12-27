@@ -1278,3 +1278,72 @@ This independently confirms that the game exposes an engine-backed route from an
 **Semantic qualification:** the native getter proves the official Unity world-position retrieval route, while the movement capture proves that the Candidate-A tuple behaves as position. The disassembly does not itself contain a direct load from `matrixList + index*0x30` or a byte-for-byte comparison against the getter's returned Vector3. Therefore, record the Candidate-A XYZ interpretation as high-confidence runtime-validated, not as a direct static proof of the Unity hierarchy record's internal field declaration. Do not relabel the teammate flag as authoritative server-replication data; that separate parent-objective question remains open.
 
 No further Transform-layout probe is justified at this point. Proceed to the next parent-objective dependency: camera acquisition and world-to-screen projection, while retaining the getter path as an independent validation/reference route.
+
+
+## 14. TH ARM32 camera path — native binary investigation (2026-12-27)
+
+Scope: static analysis of the current TH artifacts only. The inspected `libil2cpp.so` is ELF32 ARM EABI5, Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`; `.text` begins at image VA `0x012D71F0`. No Free Fire MAX offsets were imported into this TH analysis.
+
+### 14.1 MatchGame → CameraControllerManager
+
+Current TH metadata declares `MatchGame.m_CameraControllerManager` at object offset `+0x78`. Its typed getter is `MatchGame.GetCameraControllerManager()`, RVA `0x6BCAB84`.
+
+ARM32 disassembly at `0x6BCAB84` shows the ordinary fallback path loading `[this + 0x78]` into the return register and returning. The method also contains the usual IL2CPP method-resolution/dispatch preamble; the direct field-load fallback independently matches the dump declaration.
+
+### 14.2 CameraControllerManager → GameCamera
+
+Current TH `CameraControllerManager` is TypeDefIndex 34338. Its instance fields include:
+- `Camera HAOKEMHFCMJ` at `+0x10`
+- `Camera KDKLNFCKKMI` at `+0x14`
+- controller array at `+0x20`
+
+Its `get_GameCamera()` is RVA `0x6AD9838`.
+
+ARM32 disassembly of `0x6AD9838` shows an IL2CPP method-resolution/dispatch path; its fallback branch executes `ldr r0, [r4, #0x10]` and returns. This is direct native evidence that the getter's fallback reads the Camera field at manager `+0x10). The dump independently confirms that `+0x10` is a Camera-typed field. Treat this as a strong getter/backing-field match, while retaining the dispatch-path qualification rather than claiming every runtime invocation must take the fallback branch.
+
+A related cross-check: `CameraControllerBase.get_TargetCamera()` at RVA `0x6AD7FA4` has a fallback load from `[this + 0x18]`; the base-class dump declares its protected Camera field at `+0x18`. This demonstrates the same generated getter pattern and corroborates the field-load interpretation.
+
+### 14.3 Unity Camera matrix API — native wrapper evidence
+
+The current TH dump declares these methods:
+- `Camera.get_worldToCameraMatrix()`: RVA `0x9D1E318`
+- `Camera.get_projectionMatrix()`: RVA `0x9D1E518`
+- `Camera.WorldToScreenPoint(Vector3, MonoOrStereoscopicEye)`: RVA `0x9D1E764`
+- `Camera.WorldToViewportPoint(Vector3, MonoOrStereoscopicEye)`: RVA `0x9D1E860`
+- `get_pixelRect_Injected(out Rect)`: RVA `0x9D1E00C`
+- `get_worldToCameraMatrix_Injected(out Matrix4x4)`: RVA `0x9D1E3B4`
+- `get_projectionMatrix_Injected(out Matrix4x4)`: RVA `0x9D1E5B4`
+- `WorldToScreenPoint_Injected(...)`: RVA `0x9D1E7FC`
+- `WorldToViewportPoint_Injected(...)`: RVA `0x9D1E8F8`
+
+Disassembly of both matrix getters shows a 64-byte stack result buffer initialized to zero, passed to a resolved internal-call function pointer, then copied into the managed Matrix4x4 return buffer. The injected variants likewise dispatch through resolved internal-call pointers. The disassembled wrappers do not expose a fixed managed-object field offset for either matrix.
+
+The current `libunity.so` string table contains:
+- `UnityEngine.Camera::get_worldToCameraMatrix_Injected`
+- `UnityEngine.Camera::get_projectionMatrix_Injected`
+- `UnityEngine.Camera::WorldToScreenPoint_Injected`
+
+This confirms the native engine binding names. It does not reveal the internal native Camera structure's matrix member offsets.
+
+### 14.4 Historical Free Fire MAX ARM64 matrix investigation — comparison only
+
+A separate MAX ARM64 runtime investigation (2026-12-04) had established this build-specific chain:
+`GameFacade static cell RVA 0x0AD68E18 → static_fields +0x08 CurrentMatchGame → MatchGame +0xD8 CameraControllerManager → manager +0x20 GameCamera → GameCamera +0x10 NativeCamera`.
+
+Within that MAX NativeCamera object, the observed matrix offsets were:
+- `+0x80`: View matrix
+- `+0xC0`: Projection matrix
+- `+0x100`: ViewProjection matrix
+
+Dynamic captures supported the labels: View and ViewProjection changed with camera movement; Projection remained stable during that camera-motion capture. A numerical check found `VP ≈ Projection × View` with maximum element error approximately `9.95×10^-5`. That investigation treated matrix-source discovery as closed for its MAX build, while noting that VP freshness/ordering and consumer usage were separate questions.
+
+**Do not transplant these MAX ARM64 object offsets into TH ARM32.** TH differs at the MatchGame manager field (`+0x78), and its manager's GameCamera getter resolves through a Camera-typed field at `+0x10), not the historical MAX manager `+0x20` chain. The TH binary currently establishes Unity Camera matrix getter wrappers, but does not establish the native Camera object's View/Projection/VP storage offsets. In particular, MAX NativeCamera `+0x80/+0xC0/+0x100` remain historical comparison values only.
+
+### 14.5 Current conclusion and next bounded question
+
+Static TH binary evidence now supports this managed path:
+`MatchGame +0x78 → CameraControllerManager → get_GameCamera() → manager field +0x10 (Camera)`.
+
+The matrix APIs are available as engine-backed getters, but no direct TH native matrix-storage offsets have been identified. The next bounded question is how the current TH Camera instance's native object is reached and how its matrix data can be read/validated without assuming the MAX layout. The current managed UnityEngine.Object cached native pointer convention at `+0x08` is a candidate route to inspect, not yet a matrix-offset proof.
+
+No runtime camera probe has been performed in this update. Keep the next test read-only and limited to confirming the camera object/native pointer and matrix-related data behavior; do not reuse the old MAX offsets as TH facts.
