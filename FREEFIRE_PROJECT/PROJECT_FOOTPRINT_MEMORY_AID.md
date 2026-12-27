@@ -1526,3 +1526,68 @@ The matrix offsets and camera chain are no longer the blocker. The next narrow t
 - establish display-height/Y-origin and viewport clipping behavior.
 
 Do not create a new broad camera-offset scan. Do not assume pixelRect equals the full physical display until read. Do not build 2D boxes until this coordinate comparison is consistent.
+
+
+## 19. TH Camera pixelRect semantics and lazy internal-call cache (2026-12-27)
+
+### 19.1 Static API and wrapper evidence
+
+In the current `dump.cs`:
+- `Camera.rect` is annotated `[NativeProperty("NormalizedViewportRect")]`.
+- `Camera.pixelRect` is annotated `[NativeProperty("ScreenViewportRect")]`.
+- UnityEngine.Rect storage is four float32 values: `x` at +0x00, `y` at +0x04, `width` at +0x08, and `height` at +0x0C.
+
+Relevant ARM32 wrappers:
+- public `Camera.get_pixelRect()`: RVA `0x9D1DF9C`.
+- `Camera.get_pixelRect_Injected(out Rect)`: RVA `0x9D1E00C`; it resolves a cached internal-call function pointer and calls it with the Camera and 16-byte output buffer.
+- `Camera.get_pixelWidth()`: RVA `0x9D1E060`; annotated `FreeFunction("CameraScripting::GetPixelWidth", HasExplicitThis=True)`.
+- `Camera.get_pixelHeight()`: RVA `0x9D1E0AC`; annotated `FreeFunction("CameraScripting::GetPixelHeight", HasExplicitThis=True)`.
+
+The wrappers do not calculate the viewport rectangle themselves. The 16-byte Rect is filled by the Unity native handler.
+
+### 19.2 Lazy internal-call pointer cache slots
+
+PC-relative ARM32 literal analysis identifies these process-global cache-slot RVAs inside libil2cpp.so:
+- `get_pixelWidth`: `0x0A5BEE44`
+- `get_pixelHeight`: `0x0A5BEE48`
+- `get_pixelRect_Injected`: `0x0A5BEEAC`
+
+These are **libil2cpp global cache slots**, not fields inside Camera. The wrapper first reads its slot; if zero, it calls the IL2CPP internal-call resolver, stores the returned function pointer, then dispatches through it. Therefore a zero slot means that particular managed wrapper has not resolved its native function pointer yet. It does not mean that the native handler is absent.
+
+New read-only test:
+`FREEFIRE_PROJECT/TEST_BLOCKS/camera_icall_cache_probe.c`
+
+The probe reads those three pointer slots, reports whether each is resolved, and, when a pointer lies inside libunity.so .text, dumps 64 bytes at the target for static disassembly. It invokes no target function and performs no writes, hooks, or patches. Host Clang syntax validation passed with:
+`clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only`.
+
+Repository commit adding the probe: `369e9079d325a43a9bc02f3ee91a7a88a141a183`.
+
+### 19.3 Projection-to-viewport and screen mapping
+
+Unity 2018.4 API documentation establishes:
+- `Camera.rect` is the camera viewport in normalized screen coordinates, from left/bottom to right/top.
+- `Camera.pixelRect` is where the camera is rendered in pixel coordinates.
+- `WorldToViewportPoint` returns normalized coordinates relative to the camera, bottom-left (0,0) to top-right (1,1).
+- `WorldToScreenPoint` returns pixel screen coordinates with a bottom-left origin; its returned z is distance from the camera in world units, not NDC depth.
+
+Manual matrix mapping:
+```
+clip = Projection × View × worldPosition
+ndcX = clip.x / clip.w
+ndcY = clip.y / clip.w
+u = (ndcX + 1) / 2
+v = (ndcY + 1) / 2
+screenX_bottomLeft = pixelRect.x + u * pixelRect.width
+screenY_bottomLeft = pixelRect.y + v * pixelRect.height
+```
+Require finite intermediates and `clip.w > 0` before perspective division. For a top-left-origin full-display overlay, convert with the actual display height: `screenY_topLeft = displayHeight - screenY_bottomLeft`. For a viewport-local overlay, use the viewport's top edge as its local origin instead.
+
+Official Unity 2018.4 references:
+- `Camera.pixelRect`: https://docs.unity3d.com/es/2018.4/ScriptReference/Camera-pixelRect.html
+- `Camera.rect`: https://docs.unity3d.com/kr/2018.4/ScriptReference/Camera-rect.html
+- `Camera.WorldToViewportPoint`: https://docs.unity3d.com/jp/2018.4/ScriptReference/Camera.WorldToViewportPoint.html
+- `Camera.WorldToScreenPoint`: https://docs.unity3d.com/jp/2018.4/ScriptReference/Camera.WorldToScreenPoint.html
+
+### 19.4 Remaining boundary
+
+The actual runtime `pixelRect` values and whether this camera has a non-null `targetTexture` are still unknown. Do not assume a full-screen viewport or that `pixelRect=(0,0,720,1612)` merely because the projection aspect is consistent with that display ratio. The next action is the narrow read-only ICall-cache probe; if the pixelRect cache has a resolved pointer, disassemble the native handler. If it is zero, the wrapper has not yet supplied a cached handler pointer, and exact native handler recovery still needs symbols or a separate evidence source. A coordinate-comparison runtime capture remains necessary before declaring World-to-Screen fully validated.
