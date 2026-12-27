@@ -36,7 +36,7 @@ static int rd(uintptr_t a, void *p, size_t n) {
     errno = 0;
     int r = ioctl(fd, OP_READ_MEM, &q);
     if (r != (int)n) {
-        fprintf(stderr, "READ_FAIL,0x%08" PRIxPTR ",%zu,%d,%d\\n", a, n, r, errno);
+        fprintf(stderr, "READ_FAIL,0x%08" PRIxPTR ",%zu,%d,%d\n", a, n, r, errno);
         return 0;
     }
     return 1;
@@ -71,15 +71,15 @@ static int module_base(uintptr_t *base) {
 static void dump_code(const char *label, uint32_t fn, uintptr_t base) {
     uint8_t b[CODE_WINDOW_SIZE];
     uint32_t a = fn & ~1u;
-    printf("%s_POINTER,0x%08" PRIx32 "\\n", label, fn);
-    printf("%s_STATE,%s\\n", label, (fn & 1u) ? "THUMB" : "ARM");
-    if (!valid_code(fn, base)) { printf("%s_CODE_STATUS,OUTSIDE_LIBUNITY_RANGE\\n", label); return; }
-    printf("%s_RVA,0x%08" PRIx32 "\\n", label, a - (uint32_t)base);
-    if (!rd((uintptr_t)a, b, sizeof(b))) { printf("%s_CODE_STATUS,READ_FAILED\\n", label); return; }
+    printf("%s_POINTER,0x%08" PRIx32 "\n", label, fn);
+    printf("%s_STATE,%s\n", label, (fn & 1u) ? "THUMB" : "ARM");
+    if (!valid_code(fn, base)) { printf("%s_CODE_STATUS,OUTSIDE_LIBUNITY_RANGE\n", label); return; }
+    printf("%s_RVA,0x%08" PRIx32 "\n", label, a - (uint32_t)base);
+    if (!rd((uintptr_t)a, b, sizeof(b))) { printf("%s_CODE_STATUS,READ_FAILED\n", label); return; }
     printf("%s_CODE_HEX,", label);
     for (unsigned i = 0; i < sizeof(b); ++i) printf("%02X", b[i]);
-    putchar('\\n');
-    printf("%s_CODE_STATUS,EXACT_%u_BYTES\\n", label, CODE_WINDOW_SIZE);
+    putchar('\n');
+    printf("%s_CODE_STATUS,EXACT_%u_BYTES\n", label, CODE_WINDOW_SIZE);
 }
 int main(void) {
     uintptr_t base = 0;
@@ -89,21 +89,21 @@ int main(void) {
     puts("MODE,READ_ONLY");
     pid = find_pid();
     if (pid <= 0) { puts("TARGET_PROCESS_NOT_FOUND"); return 1; }
-    printf("PID,%d\\n", pid);
+    printf("PID,%d\n", pid);
     fd = open(DEVICE, O_RDWR);
     if (fd < 0) { perror("DEVICE_OPEN_FAILED"); return 1; }
     if (!module_base(&base) || base > UINT32_MAX) { puts("LIBUNITY_BASE_FAILED"); close(fd); return 1; }
-    printf("LIBUNITY_BASE,0x%08" PRIxPTR "\\n", base);
+    printf("LIBUNITY_BASE,0x%08" PRIxPTR "\n", base);
     singleton_addr = (uint32_t)base + DISPLAY_SINGLETON_RVA;
-    printf("DISPLAY_SINGLETON_SLOT,0x%08" PRIx32 "\\n", singleton_addr);
+    printf("DISPLAY_SINGLETON_SLOT,0x%08" PRIx32 "\n", singleton_addr);
     if (!r32(singleton_addr, &object) || !valid_data(object)) {
         puts("DISPLAY_SINGLETON_OBJECT_INVALID"); close(fd); return 1;
     }
-    printf("DISPLAY_OBJECT,0x%08" PRIx32 "\\n", object);
+    printf("DISPLAY_OBJECT,0x%08" PRIx32 "\n", object);
     if (!r32(object, &vtable) || !valid_data(vtable)) {
         puts("DISPLAY_VTABLE_INVALID"); close(fd); return 1;
     }
-    printf("DISPLAY_VTABLE,0x%08" PRIx32 "\\n", vtable);
+    printf("DISPLAY_VTABLE,0x%08" PRIx32 "\n", vtable);
     if (!r32((uintptr_t)vtable + VTABLE_WIDTH_SLOT, &width_fn)) {
         puts("DISPLAY_WIDTH_SLOT_READ_FAILED"); close(fd); return 1;
     }
