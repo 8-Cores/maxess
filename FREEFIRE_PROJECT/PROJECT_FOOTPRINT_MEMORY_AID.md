@@ -981,7 +981,8 @@ Added:
 
 Behavior:
 - Read-only ARM32 sampler for `com.dts.freefireth`.
-- Accepts a freshly discovered `PlayerNetwork` address and a phase label (`stationary` or `moving`).
+- Accepts only a phase label (`stationary` or `moving`); no pointer argument is required.
+- Automatically runs the archived `$HOME/playernetwork_transform_probe`, parses its output, and selects the first PlayerNetwork record with a valid native Transform pointer. It checks that the discovery PID matches the sampler PID and drains the helper output before closing the pipe.
 - Takes 8 samples, one second apart.
 - Re-resolves each sample's chain: PlayerNetwork +0x38 → managed Transform; managed +0x08 → native object; native +0x1C → hierarchy; native +0x20 → index; hierarchy +0x18 → matrix base; hierarchy +0x1C → parent base.
 - Reads the raw 0x30-byte record at matrix base + index*0x30 and the corresponding signed parent index.
@@ -989,11 +990,27 @@ Behavior:
 - Does not write to game memory and does not alter gameplay state.
 
 Termux workflow:
-1. Obtain a fresh PlayerNetwork pointer using the current `playernetwork_transform_probe`; never reuse the previous process address after restart or object replacement.
-2. Compile the new sampler with clang.
-3. Run once with phase `stationary` while the entity is kept still.
-4. Run again with phase `moving` while the same entity is deliberately moved in a known direction, using a newly verified pointer if needed.
-5. Compare samples by phase. A candidate component is only a movement-correlated field if it changes reproducibly with the controlled movement and remains stable in the stationary control. This still does not by itself prove world-space semantics.
+1. Download and compile both `playernetwork_transform_probe.c` and `transform_motion_correlation_probe.c` from `TEST_BLOCKS/`.
+2. Run the sampler with `stationary` while the selected entity is kept still. It invokes the discovery probe automatically.
+3. Run it again with `moving` while the selected entity is deliberately moved in a known direction. Discovery runs again and may select the first valid PlayerNetwork in current registry order.
+4. Compare samples by phase. A candidate component is only movement-correlated if it changes reproducibly with controlled movement and remains stable in the stationary control. This still does not by itself prove world-space semantics.
 
 Known limitation:
-- The sampler trusts the supplied PlayerNetwork pointer to belong to the currently discovered target process. Always obtain it immediately before each phase from the discovery probe. Runtime pointers are not portable constants.
+- Automatic selection chooses the first PlayerNetwork with a valid native Transform chain, not a semantically identified player. Registry order may change between phases; compare the reported `PLAYER_NETWORK`, dictionary record context from discovery, and chain addresses. If selection differs, the two phases are not a valid same-entity pair and must be rerun with a deterministic selection criterion. Runtime pointers are not portable constants.
+
+
+## 26. Automatic PlayerNetwork discovery correction (2026-12-27)
+
+User reported that the prior command using `0xFRESH_PLAYER_NETWORK` failed with `Invalid ARM32 PlayerNetwork address`; that token was a placeholder, not a valid runtime pointer.
+
+Corrected `TEST_BLOCKS/transform_motion_correlation_probe.c`:
+- It now accepts exactly one argument: `stationary` or `moving`.
+- It invokes `$HOME/playernetwork_transform_probe` itself and parses the first `PLAYER_NETWORK` record that also emits a valid `NATIVE_TRANSFORM`.
+- It verifies that the discovery helper's PID matches the sampler's target PID.
+- It drains the helper's remaining output before closing the pipe, avoiding premature pipe termination.
+- The sampler still re-resolves the selected object's Candidate-A chain for each of its eight timed samples and emits raw record bytes only.
+
+Updated source commit: `dbb92bb326be611e71fb64a9642b1e5582816c0f`.
+
+Important experimental constraint:
+- Automatic selection means first valid PlayerNetwork in current registry order. Registry order may differ between stationary and moving runs. Compare the reported selected pointer and discovery record context across phases; if the selected entity differs, the pair cannot establish movement correlation and must be repeated with a deterministic selection criterion.
