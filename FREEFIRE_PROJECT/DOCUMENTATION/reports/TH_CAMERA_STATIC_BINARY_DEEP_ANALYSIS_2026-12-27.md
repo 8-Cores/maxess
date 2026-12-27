@@ -284,3 +284,76 @@ A direct exact-target search of .rel.dyn did not identify relocation entries to 
 The static route now has a precisely specified next artifact. The unresolved boundary is no longer “find some Unity symbols”; it is “obtain the exact ARM32 IL2CPP Release libunity symbol file that matches Build ID 16b9c376b85a7dc0 and debuglink CRC 0x1989E037.”
 
 Once that exact file is available, resolve the Camera Internal Call handler symbols, map their ARM addresses to the stripped libunity image, and inspect their references to native Camera/RenderManager state. If the symbol file cannot be obtained, do not fabricate native Camera offsets; retain the existing getter/API path and use a bounded runtime validation only as the next evidence source.
+
+
+## 15. Native Camera matrix storage recovered from libunity helper paths (2026-12-27)
+
+This section narrows the native-layout boundary left open in §§9–14. It establishes two 64-byte matrix slots inside the native Unity Camera object. It does not identify a separate ViewProjection (VP) slot.
+
+### 15.1 Native getter-shaped entrypoints
+
+The exact libunity.so inspected here remains the artifact with Build ID `16b9c376b85a7dc0` and SHA-256 `651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321`.
+
+Thumb-mode disassembly identified two two-argument, 64-byte-output entrypoints:
+
+- Code at VA `0x001B9F80` (Thumb function pointer form `0x001B9F81`) receives the native Camera in r0 and an output Matrix4x4 buffer in r1. Its successful path calls ARM-state helper `0x0072FB30` and copies 64 bytes from the returned pointer to the output buffer.
+- Code at VA `0x001BA0CC` (Thumb function pointer form `0x001BA0CD`) has the same Camera/output-buffer shape. Its successful path calls ARM-state helper `0x0072FBAC` and copies 64 bytes to the output buffer.
+
+The two entrypoints match the signatures and output size of the TH Camera injected Matrix4x4 getters declared in dump.cs and wrapped by libil2cpp.so. The native name-to-handler registration table itself was not independently decoded from the stripped libunity image. Therefore, the object slots and update flags below are direct disassembly findings; assigning the first getter to world-to-camera/View and the second to projection is a strong semantic mapping from the getter signatures, call order, and helper behavior, but should retain that registration-table qualification until runtime correlation or exact symbols independently confirms the labels.
+
+### 15.2 Native Camera slot A — View / world-to-camera path
+
+The helper at ARM VA `0x0072FB30`:
+
+- reads a byte from `[Camera + 0x49E]`;
+- when the byte is nonzero, enters the matrix-refresh path using the address `Camera + 0x60`;
+- returns `Camera + 0x60` on both the refreshed and non-refreshed paths.
+
+The calling getter-shaped entrypoint copies 64 bytes from this returned address. This establishes a 64-byte matrix slot at native Camera object offset `+0x60`, associated with the world-to-camera/View getter path.
+
+### 15.3 Native Camera slot B — Projection path
+
+The helper at ARM VA `0x0072FBAC`:
+
+- reads a byte from `[Camera + 0x49C]`;
+- uses projection-related camera state, including the mode at `+0x4A0`, and branches through projection recomputation paths when the flag is nonzero;
+- clears the byte at `+0x49C` after its refresh path;
+- returns `Camera + 0xA0`.
+
+The calling getter-shaped entrypoint copies 64 bytes from this returned address. This establishes a second 64-byte matrix slot at native Camera object offset `+0xA0`, associated with the projection getter path.
+
+### 15.4 Result and qualification
+
+| Native Camera offset | Size | Associated update byte | Semantic association |
+|---|---:|---:|---|
+| `+0x60` | 64 bytes | `+0x49E` | View / world-to-camera — strong mapping |
+| `+0xA0` | 64 bytes | `+0x49C` | Projection — strong mapping |
+
+These offsets are relative to the native pointer obtained from the managed Camera's inherited `m_CachedPtr` at managed Camera `+0x08`. They are not managed-object offsets and are unrelated to the old Free Fire MAX ARM64 values `+0x80/+0xC0/+0x100`.
+
+The update bytes are read-only indicators. An external memory read does not invoke Unity's getter or its lazy refresh path. If a flag is nonzero, the data visible at that instant may not yet reflect the getter's refreshed result. The probe records both flag values and does not change them.
+
+The Matrix4x4 data is 16 float32 values / 64 bytes in Unity's declared storage order: `m00,m10,m20,m30,m01,...,m33`.
+
+No TH ViewProjection storage offset has been found. The identity of the native registration records and runtime freshness/ordering still remain separate verification points.
+
+### 15.5 Read-only snapshot probe
+
+Added:
+
+`FREEFIRE_PROJECT/TEST_BLOCKS/camera_matrix_snapshot_probe.c`
+
+The probe resolves the existing TH camera chain, then records eight samples at 250 ms intervals. For each sample it logs:
+
+- manager, managed Camera, and native Camera pointers;
+- the two update-flag bytes;
+- exact 64-byte snapshots of the `+0x60` and `+0xA0` slots, as raw hex and float32 values;
+- whether each matrix changed from the previous sample.
+
+The source performs memory reads only. It does not write process memory, invoke game methods, alter flags, or install hooks. Its C syntax was checked with host Clang; it has not been executed against the Android process. To make the View-change comparison useful, the camera should be gently rotated during the short capture.
+
+The probe is a runtime confirmation step for the statically recovered slots, not a new matrix-offset scan. It also preserves the dirty-flag caveat rather than silently treating every raw snapshot as a freshly recomputed getter result.
+
+### 15.6 Supersession note
+
+This section supersedes the earlier “native View/Projection storage unresolved” statements in §§11–14 **for the two individual matrix slots only**. It does not supersede the remaining qualifications about registration-name mapping, dirty/lazy refresh behavior, runtime patch state, or the still-unidentified VP slot.
