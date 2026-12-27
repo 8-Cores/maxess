@@ -1191,3 +1191,30 @@ The previous first-valid-object sampler was replaced in-place at `TEST_BLOCKS/tr
 **Current execution:** download the source from the repository, compile with clang, then run exactly one phase (`stationary` or `moving`). It now prints all PlayerNetwork candidates and all their sample records. Do not pass an address argument; the updated CLI accepts only the phase.
 
 Source commit: 97f7dfe7f643f74dd53a6ed63a67c0e6093a9d5f.
+
+## 12. Transform record stationary-baseline result (2026-12-27)
+
+Source: user-run `transform_motion_correlation_probe stationary`; 8 samples at 1-second intervals. The user explicitly confirmed that their local player remained stationary throughout the capture.
+
+### Observations
+
+- Runtime identity was internally consistent: `LOCAL_PLAYER_POINTER=0x5c6c2000`; dictionary index 20 matched the pointer, and UMA reported `isLocalPlayer=1`, `isTeammate=1`.
+- 15 PlayerNetwork entities were enumerated. All 15 had `TRANSFORM_STATUS=EXACT` in samples 1–7; in the final sample, 14 succeeded and one failed, yielding 118/120 successful player-samples and `TEST_STATUS=PARTIAL`.
+- The local entity's Candidate-A record address remained `0x6b140bc0`. Its first 12 bytes settled after the first sample and remained unchanged in the subsequent samples:
+  - sample 1: `08 DA 30 42 0F B4 09 41 A6 E8 60 41`
+  - samples 2 onward: `1D DA 30 42 60 E5 08 41 79 E9 60 41`
+  - Interpreted as little-endian float32 for analysis only: approximately `(44.213, 8.556, 14.057)` after settling.
+- Several non-local records changed their first 12 bytes substantially during the same interval, while some other records remained unchanged. This is consistent with a mixture of moving and stationary entities and is a useful internal control.
+- The local record's first 12 bytes changed slightly between the initial sample and the second, then stabilized. Treat this as an initial settling/interpolation observation, not as evidence of local movement.
+
+### Interpretation and confidence
+
+The stationary-local / changing-remote comparison materially supports the hypothesis that Candidate-A record offsets `+0x00`, `+0x04`, and `+0x08` encode three spatial components (likely local Transform position). It is stronger than the earlier unlabelled raw-byte observations because the local entity was positively identified and the user confirmed remaining stationary.
+
+This is **strong runtime correlation, not final semantic proof**. The raw record remains documented as raw bytes until a controlled local-movement capture demonstrates that these three values change with the local player's movement and stabilize when movement stops. Do not yet label them authoritative server-replication coordinates: the sampled record is reached through the Unity Transform hierarchy.
+
+### Next bounded validation
+
+Run the same all-entity probe in `moving` phase in the same game session/process, with the local player deliberately moving during the capture. Compare only the entity identified as `LOCAL` (not dictionary order or a stale pointer). Expected confirmation: the first three float32 values change during movement, while the same record address/chain remains valid; a subsequent stationary capture should show them stabilizing again.
+
+The one failed player-sample in the final interval should be treated as a transient read/chain failure unless it repeats; it does not invalidate the 118 successful samples.
