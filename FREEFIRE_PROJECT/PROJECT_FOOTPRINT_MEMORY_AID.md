@@ -1394,3 +1394,67 @@ Native C++ Camera matrix-storage offsets (View/Projection/VP) remain unresolved.
 - UnityCsReference `2018.4` branch is a 2018.4.36f1 snapshot, not the target 2018.4.12f1 patch. Its Camera bindings identify native header dependencies (Camera.h / RenderManager.h) and extern APIs only; they do not supply C++ member offsets. Use as contextual cross-check, never exact-build native layout evidence.
 - New detailed section: §13–§14 of `DOCUMENTATION/reports/TH_CAMERA_STATIC_BINARY_DEEP_ANALYSIS_2026-12-27.md`.
 - Current conclusion unchanged: TH managed-to-native Camera pointer chain is statically closed for the ordinary no-patch fallback; native View/Projection/VP storage offsets remain unresolved until the exact symbol file or further runtime evidence is available.
+
+
+## 17. TH ARM32 native Camera matrix slots and snapshot probe (2026-12-27)
+
+This section supersedes the “native View/Projection offsets unresolved” status in §§15–16 only for the two individual matrix slots identified below. It does not identify a ViewProjection slot and does not erase the runtime freshness or registration-name qualifications.
+
+### 17.1 Static native binary evidence
+
+Target libunity.so identity:
+- Build ID: 16b9c376b85a7dc0
+- SHA-256: 651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321
+- ELF32 ARM EABI5; .text begins at VA 0x001B3010.
+
+Native getter-shaped paths recovered by ARM/Thumb disassembly:
+- Thumb code VA 0x001B9F80 (function pointer form 0x001B9F81) takes native Camera + output pointer, calls helper 0x0072FB30, and copies 64 bytes from the returned slot.
+- Helper 0x0072FB30 reads Camera+0x49E and returns Camera+0x60; when the flag is nonzero it enters the refresh path before returning.
+- Thumb code VA 0x001BA0CC (function pointer form 0x001BA0CD) takes native Camera + output pointer, calls helper 0x0072FBAC, and copies 64 bytes.
+- Helper 0x0072FBAC reads Camera+0x49C, follows projection-update logic when nonzero, clears that flag in the update path, and returns Camera+0xA0.
+
+Resulting matrix slots, relative to the native Unity Camera pointer:
+
+| Slot | Offset | Length | Associated update flag | Semantic mapping |
+|---|---:|---:|---:|---|
+| A | +0x60 | 0x40 | +0x49E | View / world-to-camera — strong |
+| B | +0xA0 | 0x40 | +0x49C | Projection — strong |
+
+The corresponding dump.cs/libil2cpp.so injected getter signatures accept a Camera instance and a Matrix4x4 output buffer. Mapping the first getter-shaped entrypoint to View and the second to Projection is strongly supported by signature, output shape, helper behavior, and method ordering. However, the exact internal-call registration name-to-function-pointer table was not independently decoded from stripped libunity.so; retain that qualification rather than claiming the registration row itself has been recovered.
+
+Unity Matrix4x4 output consists of 16 float32 values / 64 bytes, with dump-declared storage order m00,m10,m20,m30,m01,...,m33.
+
+### 17.2 Important runtime freshness qualification
+
+The bytes at +0x49E and +0x49C are update gates used by the native helper paths. An external memory read does not invoke the Unity getter or run its lazy refresh logic. The probe logs both values and never changes them. Treat a raw matrix captured while its dirty/update flag is nonzero as a potentially pending/stale cache, not automatically as the exact value the getter would return after refresh.
+
+No TH ViewProjection (VP) slot has been identified. Do not import the historical MAX ARM64 offsets +0x80/+0xC0/+0x100.
+
+### 17.3 Added read-only test block
+
+New repository file:
+FREEFIRE_PROJECT/TEST_BLOCKS/camera_matrix_snapshot_probe.c
+
+The probe:
+- resolves the existing path GameFacade → CurrentMatchGame → MatchGame+0x78 → manager+0x10 Camera → Camera+0x08 native pointer;
+- re-reads the manager/Camera/native-pointer chain per sample;
+- records eight matrix snapshots at 250 ms intervals;
+- logs the native Camera pointer, dirty flags, exact 64-byte View/Projection slot contents as raw hex and float32, and whether each slot changed since the previous sample;
+- performs no writes, hooks, patching, or in-process method invocation.
+
+Local validation: clang -std=c11 -Wall -Wextra -Wpedantic -O2 syntax/build completed in the analysis container. This is host x86-64 compilation, not an Android execution result. Runtime probe has not yet been run.
+
+Repository commit adding the test source: 488ee88e90dd8af196b0d5d3cd4711880667817e.
+
+Detailed disassembly and qualifications are recorded in:
+FREEFIRE_PROJECT/DOCUMENTATION/reports/TH_CAMERA_STATIC_BINARY_DEEP_ANALYSIS_2026-12-27.md, §15.
+
+### 17.4 Next action
+
+Run the single read-only snapshot probe while gently rotating the in-game camera. Review:
+1. whether slot A changes with camera rotation;
+2. whether slot B remains stable unless projection settings change;
+3. whether the two update flags remain clear or become set;
+4. whether all 16 floats in each slot are finite and structurally plausible.
+
+This is a bounded confirmation of the two recovered slots, not another offset scan. Do not proceed to 2D box calculations until the captured matrices and the viewport/pixelRect convention are consistent.
