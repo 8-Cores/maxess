@@ -357,3 +357,74 @@ The probe is a runtime confirmation step for the statically recovered slots, not
 ### 15.6 Supersession note
 
 This section supersedes the earlier “native View/Projection storage unresolved” statements in §§11–14 **for the two individual matrix slots only**. It does not supersede the remaining qualifications about registration-name mapping, dirty/lazy refresh behavior, runtime patch state, or the still-unidentified VP slot.
+
+
+## 16. Runtime matrix snapshot and World-to-Screen API audit (2026-12-27)
+
+### 16.1 Runtime snapshot evidence
+
+The eight-sample `camera_matrix_snapshot_probe` was executed by the user and returned:
+- `COMPLETE_MATRIX_SNAPSHOTS,8`
+- `EXPECTED_MATRIX_SNAPSHOTS,8`
+- `TEST_STATUS,COMPLETE`
+
+The manager, managed Camera, and native Camera pointers remained stable throughout:
+- manager `0x896623c0`
+- managed Camera `0x82eb1160`
+- native Camera `0x6a4ffe90`
+
+The resolved native slots were:
+- View candidate `0x6a4ffef0` = native Camera + `0x60`
+- Projection candidate `0x6a4fff30` = native Camera + `0xA0`
+
+Every one of the 16 float32 values in each matrix was finite in every sample. View changed over the capture, including clear orientation changes. Projection remained bitwise identical across all eight samples.
+
+Flag observations:
+- `Camera+0x49E` (View-associated): `1` in every sample.
+- `Camera+0x49C` (Projection-associated): `0` in every sample.
+
+The dynamic View data and stable Projection data strongly corroborate the two semantic slot mappings. However, View's associated flag remaining set while the matrix changes means the flag's semantics cannot be reduced to a simple stale/not-stale boolean. External raw reads do not call the Unity getter, so equivalence with a getter-refreshed matrix is not yet proven.
+
+The observed Projection matrix was:
+```
+0.7736207, 0,        0,         0
+0,         1.732051, 0,         0
+0,         0,       -1.00002,  -1
+0,         0,       -0.200002,  0
+```
+Its x/y focal-term ratio is approximately 0.44677, consistent with the earlier portrait display diagnostics (720×1612, ratio approximately 0.44665). The y focal term corresponds to approximately 60° vertical FOV. This is a consistency check, not a substitute for reading Camera.pixelRect.
+
+### 16.2 Static World-to-Screen wrapper findings
+
+The dump.cs and ARM32 disassembly establish:
+- Public `Camera.WorldToScreenPoint(Vector3)` is at RVA `0x9D1EB54`.
+- It initializes a Vector3 output, passes eye selector `2`, and calls `WorldToScreenPoint_Injected` at RVA `0x9D1E764`.
+- dump.cs explicitly defines `Camera.MonoOrStereoscopicEye.Mono = 2`; therefore this overload uses the Mono eye.
+- Public `Camera.WorldToViewportPoint(Vector3)` is at RVA `0x9D1EBA0` and calls `WorldToViewportPoint_Injected` at RVA `0x9D1E860`, also with Mono eye `2`.
+- Public `Camera.get_pixelRect()` is at RVA `0x9D1DF9C`. Its wrapper allocates a 16-byte output buffer, calls `get_pixelRect_Injected` at RVA `0x9D1E00C`, then copies the returned Rect to the caller.
+- The injected wrappers resolve cached Unity internal-call pointers. The actual engine-side projection and pixel-rect logic resides in libunity; the managed wrapper itself does not implement the math.
+
+### 16.3 Manual matrix-to-screen convention
+
+The captured 16-float arrays use Unity Matrix4x4 column-major storage. Convert raw array `a` into logical rows as:
+```
+[a0, a4, a8,  a12]
+[a1, a5, a9,  a13]
+[a2, a6, a10, a14]
+[a3, a7, a11, a15]
+```
+
+For world homogeneous position `w=(x,y,z,1)`:
+```
+viewPos = View × w
+clip    = Projection × viewPos
+ndcX    = clip.x / clip.w
+ndcY    = clip.y / clip.w
+screenX = pixelRect.x + (ndcX + 1) * pixelRect.width  / 2
+screenY = pixelRect.y + (ndcY + 1) * pixelRect.height / 2
+```
+Require finite intermediates and `clip.w > 0` before division. Unity screen coordinates use a bottom-left origin; for a top-left-origin overlay, use `displayHeight - screenY`. Use the actual display height and the actual Camera.pixelRect; do not assume the camera fills the full display. The clip-space depth `clip.z/clip.w` is not the same quantity as the z distance returned by WorldToScreenPoint.
+
+### 16.4 Next bounded validation
+
+Camera chain and matrix slot offsets are sufficiently established. The next task is not another offset scan: obtain the actual pixelRect and compare manual Projection×View coordinates for an already-resolved player world position against Unity's WorldToScreenPoint/WorldToViewportPoint result for the same position, if the existing read-only runtime architecture can safely access those engine methods. Confirm y-origin and clipping behavior before implementing 2D boxes. No 2D-box implementation should be treated as validated before this comparison.
