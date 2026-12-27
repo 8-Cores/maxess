@@ -544,3 +544,23 @@ Final source update commit: `7f63f1540d997b9021448bdce7dc6d9841b11d88`.
 ### 18.5 Remaining boundary
 
 The normalized viewport input is strongly recovered, but the active base output surface is still selected through render-target/display state. Do not equate it with the full physical display or assume a null targetTexture without runtime evidence. The next bounded step is to inspect the viewport-state probe output, identify the active base-surface branch, and then perform a same-position manual-versus-Unity WorldToScreen comparison.
+
+
+## 19. Runtime viewport result: full normalized rect and global display fallback
+
+The user ran `camera_viewport_state_probe` against native Camera `0x6A2477C0`. The 16-byte read at `Camera+0x3B4` was exact and decoded as `(x=0, y=0, width=1, height=1)`; all four float32 values were finite. This is direct runtime evidence that the observed camera uses a full normalized viewport.
+
+The same sample returned zero at `Camera+0x32C`, `+0x330`, and `+0x378`. Reinspection of the exact ARM helper control flow resolves the selected branch:
+
+1. Helper `0x0072E988` calls accessor `0x0071905C` with the address of the +0x32C slot. The accessor loads the slot and returns null immediately if it is zero.
+2. The helper then tests the camera's +0x330 pointer; zero skips that associated-object path.
+3. It tests +0x378; zero skips that alternate context path.
+4. It reaches the global display/screen fallback, obtains a global object, and invokes virtual methods at vtable byte offsets +0x5C and +0x60 for the two integer dimensions. It writes zero to output Rect x/y and the returned dimensions to width/height.
+
+Thus the observed base output Rect is (0,0,displayWidth,displayHeight), sourced through the global display/screen fallback. The exact class identity and method names of that global object are not established; do not overlabel them.
+
+The pixelRect helper at `0x0072E878` scales the normalized rect from +0x3B4 into this base Rect and clamps the result. With the observed normalized rect (0,0,1,1), the resulting pixelRect is therefore (0,0,displayWidth,displayHeight) for this sample. The numeric dimensions have not yet been directly measured through the active Unity path. The previously observed 720×1612 portrait dimensions and Projection aspect ratio are consistent with that result, but remain a consistency check rather than a direct pixelRect read.
+
+The raw values +0x4C4=1 and byte +0x4D9=0 are not referenced by the inspected helper paths and remain semantically unknown. They must not be assigned meanings based on this observation.
+
+The probe was read-only and reported no writes, calls, or hooks. This closes the normalized viewport and selected base-surface branch for this sample; the remaining camera task is to obtain numeric active output dimensions and perform a same-position manual-versus-Unity projection comparison.
