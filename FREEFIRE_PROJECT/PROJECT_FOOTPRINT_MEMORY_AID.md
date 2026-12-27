@@ -1779,3 +1779,62 @@ The display orientation in this runtime sample is therefore landscape (1612×720
 Evidence boundary: the numeric fields were read directly; pixelRect itself was not obtained by calling Unity's getter. Its numeric result is derived from the verified native helper path plus the runtime full normalized rect and measured display dimensions. The probe made no calls, writes, hooks, or patches.
 
 Next bounded task: resolve a safe same-position comparison between manual matrix projection and Unity's WorldToScreenPoint/WorldToViewportPoint result. Do not repeat display, viewport, or matrix-slot discovery.
+
+
+## 25. Matrix convention resolved and projection ICall cache targets recovered (2026-12-27)
+
+### 25.1 Matrix storage and field mapping
+
+The exact TH dump.cs declaration for UnityEngine.Matrix4x4 identifies the sequential data fields: offset 0x00=m00, 0x04=m10, 0x08=m20, 0x0C=m30, 0x10=m01, continuing by columns through m33 at 0x3C. Therefore a raw 16-float snapshot a[] is column-major storage. Its logical rows are:
+
+    [a0, a4, a8,  a12]
+    [a1, a5, a9,  a13]
+    [a2, a6, a10, a14]
+    [a3, a7, a11, a15]
+
+The exact dump maps Matrix4x4.op_Multiply(Matrix4x4, Vector4) to RVA 0x9D62B54. Its ARM32 implementation uses VFP/NEON multiply-accumulate operations and writes a four-float Vector4 result, consistent with the declared matrix-times-vector operator. This corroborates use of a column vector on the right.
+
+### 25.2 Independent check from the captured Projection matrix
+
+The captured raw Projection array is:
+
+    0.7736207, 0, 0, 0,
+    0, 1.732051, 0, 0,
+    0, 0, -1.00002, -1,
+    0, 0, -0.200002, 0
+
+Applying the field mapping gives m00=0.7736207, m11=1.732051, m22=-1.00002, m32=-1, m23=-0.200002, and m33=0. This is the expected perspective-matrix arrangement: clip.w = -viewZ. Points in front of Unity's camera have negative view-space Z and therefore positive clip.w. A row-major interpretation puts -1 in m23 and -0.200002 in m32, which does not match the observed perspective divide. The column-major interpretation is independently confirmed by the actual matrix coefficients, not only by metadata field names.
+
+### 25.3 Confirmed manual projection sequence
+
+For world point p=(x,y,z,1):
+
+    view = View × p
+    clip = Projection × view
+    ndcX = clip.x / clip.w
+    ndcY = clip.y / clip.w
+    u = (ndcX + 1) / 2
+    v = (ndcY + 1) / 2
+    screenX_bottomLeft = pixelRect.x + u * pixelRect.width
+    screenY_bottomLeft = pixelRect.y + v * pixelRect.height
+
+For the measured full-surface pixelRect (0,0,1612,720):
+
+    screenX_bottomLeft = 806 * (1 + ndcX)
+    screenY_bottomLeft = 360 * (1 + ndcY)
+    screenY_topLeft = 720 - screenY_bottomLeft
+                     = 360 * (1 - ndcY)
+
+Reject non-finite intermediates and require clip.w > 0 before perspective division. For the current full-screen viewport, top-left conversion uses the actual output height 720. Do not subtract from 1612; that is the width. clip.z/clip.w is clip depth and is not the z value returned by WorldToScreenPoint.
+
+### 25.4 WorldToScreenPoint wrapper and native cache slots
+
+The current dump.cs declares public Camera.WorldToScreenPoint(Vector3) at RVA 0x9D1EB54, public Camera.WorldToViewportPoint(Vector3) at 0x9D1EBA0, injected WorldToScreenPoint_Injected at 0x9D1E7FC, and injected WorldToViewportPoint_Injected at 0x9D1E8F8. The public wrappers pass Mono eye selector 2. The injected wrappers do not contain the projection algorithm; they lazily resolve and dispatch through process-global ICall cache slots. Independent ARM32 PC-relative decoding gives WorldToScreenPoint_Injected cache slot RVA 0x0A5BEEC4 and WorldToViewportPoint_Injected cache slot RVA 0x0A5BEF40 in libil2cpp.so.
+
+The ICall resolver strings in the exact binary identify the corresponding Camera methods. A nonzero cache pointer means the process has already resolved that wrapper's native target; zero means unresolved/not yet invoked by that wrapper, not that Unity lacks the implementation.
+
+### 25.5 Next read-only probe
+
+Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_projection_icall_probe.c. It reads only the two cache slots. If a pointer is already cached inside libunity.so .text, it captures 64 bytes at that target for static disassembly. It does not call the methods, populate caches, write memory, hook, or patch. Host syntax check passed with Clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only.
+
+This is the shortest next check for whether the current process has already resolved either Unity projection entry point. If either pointer is available, inspect that native handler to determine whether an independent same-position comparison can be made safely. If both are zero, do not force an engine call from an arbitrary Termux thread; retain the manually derived formula as statically supported but not yet runtime-compared against Unity's API.
