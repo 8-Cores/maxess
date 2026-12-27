@@ -1708,3 +1708,21 @@ The numeric width and height have not yet been read from the active Unity path. 
 ### 21.6 Next bounded validation
 
 Do not repeat viewport or matrix-offset scans. The remaining camera-coordinate boundary is numeric output dimensions and same-position projection comparison. Obtain the actual active output width/height (preferably from the existing Unity pixelWidth/pixelHeight path or a directly comparable active-surface observation), then compare manual Projection×View coordinates with Unity WorldToScreenPoint/WorldToViewportPoint for the same world position.
+
+## 22. Unity global display singleton: next runtime resolution step (2026-12-27)
+
+### 22.1 Static recovery of the singleton slot
+
+The global fallback accessor called from helper 0x0072E988 is Thumb code at libunity.so+0x002E49B8. Its instructions load a PC-relative literal (0x00C40F16), add the Thumb PC value, and dereference the resulting global slot. The computed slot RVA is 0x00F258D4, which lies in the libunity BSS range. The accessor returns the object pointer stored there.
+
+The fallback then reads the object's vtable and invokes byte slots +0x5C and +0x60. The first return value is written as output Rect width and the second as height. The native call sequence therefore supports the probe's operational labels DISPLAY_WIDTH_METHOD and DISPLAY_HEIGHT_METHOD; exact C++ class/method names remain unresolved.
+
+### 22.2 New read-only runtime probe
+
+Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_vtable_probe.c. It reads:
+- the singleton pointer at libunity base + 0x00F258D4;
+- the object's vtable pointer;
+- virtual function pointers at vtable byte offsets +0x5C and +0x60;
+- 32 raw code bytes at each method target.
+
+It does not invoke either method and does not write, hook, or patch target memory. Host syntax check passed with Clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only. The runtime probe is saved but has not yet been run by the user. Its output will let us identify the concrete native targets and decide whether their dimensions can be read directly without calling target code.
