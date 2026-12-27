@@ -1110,3 +1110,25 @@ Sampler correction:
 - Source commit: ad7bd1ededf65262fc716503a2f9d1f044bb2a03.
 
 Next action: compile the updated source, run stationary in auto mode, then run moving with the exact address printed by stationary. Keep the process/session unchanged. Do not interpret the prior runs as a correlation result.
+
+
+### Explicit-entity stationary rerun — raw record changes continuously (2026-12-27)
+
+User-provided output from the updated sampler, stationary phase:
+- Eight samples completed; zero failures; all reported the same managed Transform `0x7fd4ac30`, native object `0x6baf90a0`, hierarchy `0x645ebf80`, transform index `0`, matrix base `0x645ebfe0`, and parent base `0x645ed420`.
+- Parent index remained signed `-1` throughout.
+- The 0x30-byte record changed on every sample, while the pointer chain remained stable.
+- Interpreting only the first 12 bytes as three little-endian float32 values for descriptive comparison (not semantic assignment), the sequence was approximately:
+  1. (-36.678, 9.756, 50.250)
+  2. (-35.905, 9.702, 53.786)
+  3. (-33.590, 9.228, 54.695)
+  4. (-30.658, 9.847, 55.636)
+  5. (-29.125, 9.777, 54.123)
+  6. (-31.725, 9.211, 54.477)
+  7. (-31.500, 9.210, 52.974)
+  8. (-34.550, 9.210, 51.177)
+- This is a continuously changing three-float tuple at a stable Candidate-A record address. It is consistent with a changing transform-like record, but does not prove that these fields are position, XYZ, or world-space coordinates.
+- The run is labeled `stationary`, but the tuple changes materially; therefore it is not a valid stationary control unless the selected entity was independently verified to remain still. Possible causes include the selected entity moving, animation/physics or another transform update, or the label not matching the entity's actual state. Do not infer a movement correlation from this run alone.
+- The output excerpt did not include the discovery header with the selected PlayerNetwork address, so record the managed/native chain identity but do not assert a PlayerNetwork address from this excerpt.
+
+Next bounded step: use the exact PlayerNetwork address from the full discovery header of this same run for a controlled moving phase, keeping the same process/session and entity. Independently verify that the entity is actually stationary/moving during each labeled phase. Compare the same three-float tuple only after matching the entity and control condition; preserve the full raw record as primary evidence.
