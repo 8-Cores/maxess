@@ -164,7 +164,7 @@ static int get_module_base(uintptr_t *base) {
 
 /* Discover directly from GameFacade -> CurrentMatchGame -> replication dictionary.
  * This is the same first-valid-PlayerNetwork policy as the archived helper. */
-static int discover_player_network(uint32_t *player) {
+static int discover_player_network(uint32_t *player, uint32_t requested_player) {
     uintptr_t module_base = 0;
     if (!get_module_base(&module_base)) return 0;
 
@@ -213,6 +213,8 @@ static int discover_player_network(uint32_t *player) {
             !read_u32(object, &klass) || !ptr_ok(klass) ||
             !read_u32((uintptr_t)klass + CLASS_NAME_OFFSET, &name_ptr))
             continue;
+
+        if (requested_player && object != requested_player) continue;
 
         char class_name[96] = {0};
         if (!read_remote_string(name_ptr, class_name, sizeof(class_name)) ||
@@ -314,8 +316,8 @@ static int take_sample(uint32_t player, unsigned sample,
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        fprintf(stderr, "Usage: %s stationary|moving\n", argv[0]);
+    if (argc < 2 || argc > 3) {
+        fprintf(stderr, "Usage: %s stationary|moving [PlayerNetwork_hex]\n", argv[0]);
         return 2;
     }
     const char *phase = argv[1];
@@ -323,6 +325,19 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Phase must be stationary or moving.\n");
         return 2;
     }
+    uint32_t requested_player = 0;
+    if (argc == 3) {
+        char *end = NULL;
+        errno = 0;
+        unsigned long parsed = strtoul(argv[2], &end, 0);
+        if (errno || !end || *end || parsed > UINT32_MAX ||
+            !ptr_ok((uint32_t)parsed)) {
+            fprintf(stderr, "Invalid PlayerNetwork address: %s\n", argv[2]);
+            return 2;
+        }
+        requested_player = (uint32_t)parsed;
+    }
+
     g_pid = find_target_pid();
     if (g_pid <= 0) {
         fprintf(stderr, "Target process com.dts.freefireth not found.\n");
@@ -336,11 +351,11 @@ int main(int argc, char **argv) {
     }
 
     uint32_t player = 0;
-    if (!discover_player_network(&player)) { close(g_fd); return 1; }
+    if (!discover_player_network(&player, requested_player)) { close(g_fd); return 1; }
     printf("TEST,TRANSFORM_MOTION_CORRELATION_PROBE\n");
     printf("MODE,READ_ONLY\nTARGET_PACKAGE,com.dts.freefireth\n");
     printf("TARGET_ABI,ARM32_ELF32\nPID,%d\n", g_pid);
-    printf("PLAYER_NETWORK_DISCOVERY,AUTO\n");
+    printf("PLAYER_NETWORK_DISCOVERY,%s\n", requested_player ? "EXPLICIT_VALIDATED" : "AUTO");
     printf("PLAYER_NETWORK,0x%08" PRIx32 "\n", player);
     printf("PHASE,%s\nSAMPLE_COUNT,%d\n", phase, SAMPLE_COUNT);
     printf("INTERVAL_MS,1000\n");
