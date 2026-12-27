@@ -1640,3 +1640,71 @@ Final probe source update commit: `7f63f1540d997b9021448bdce7dc6d9841b11d88`.
 ### 20.5 Remaining work
 
 The normalized viewport input is now strongly located at `+0x3B4`. The actual pixelRect still depends on the base output rectangle selected by the render-target/display path. Next, inspect the probe's normalized rect and raw context values, then resolve which base-surface branch is active. Do not assume the base surface is the full physical display or that targetTexture is null until evidence supports it. Only then finalize the pixelRect conversion and compare manual World-to-Screen against Unity's API result.
+
+
+## 21. Runtime viewport-state result and base-surface branch closure (2026-12-27)
+
+### 21.1 User runtime sample
+
+The user executed `camera_viewport_state_probe` and returned:
+```
+NATIVE_CAMERA,0x6a2477c0
+VIEWPORT_RECT_ADDRESS,0x6a247b74
+VIEWPORT_RECT_READ_STATUS,EXACT_16_BYTES
+VIEWPORT_RECT_FLOATS,0,0,1,1
+VIEWPORT_RECT_FINITE_COUNT,4
+VIEWPORT_RECT_RAW_HEX,00000000000000000000803F0000803F
+NATIVE_CONTEXT_RAW_32C,0x00000000
+NATIVE_CONTEXT_RAW_330,0x00000000
+NATIVE_CONTEXT_RAW_378,0x00000000
+NATIVE_MODE_RAW_4C4,0x00000001
+NATIVE_FLAG_RAW_4D9,0
+TEST_STATUS,COMPLETE
+READ_ONLY_CONFIRMATION,NO_WRITES_NO_CALLS_NO_HOOKS
+```
+
+This is a runtime observation from one camera instance/sample, not a universal invariant for every camera or render mode.
+
+### 21.2 Normalized viewport is full-frame
+
+The exact four-float value at native Camera +0x3B4 is:
+- x = 0
+- y = 0
+- width = 1
+- height = 1
+
+All four values are finite. This confirms that this camera's normalized `Camera.rect` is the full normalized viewport for the observed sample. It does not alone determine pixel dimensions.
+
+### 21.3 Exact fallback branch in helper 0x0072E988
+
+Further ARM-state disassembly resolves the branch selected by the sample:
+
+- The helper first calls an accessor with the address `Camera+0x32C`. The accessor at `0x0071905C` immediately returns null when the pointer stored at that address is null. The user's raw value at +0x32C is zero, so this optional camera-associated context is absent in the observed sample.
+- The helper then reads `[Camera+0x330]`. The sample is zero, so the associated-object branch is skipped.
+- It next reads `[Camera+0x378]`. The sample is also zero, so that alternate context path is skipped.
+- Control reaches the global display/screen fallback. The helper obtains a global object and invokes two virtual methods through vtable slots at +0x5C and +0x60 to obtain integer dimensions. It writes x=0 and y=0 into the output Rect, then writes those dimensions as width and height.
+
+Accordingly, for this observed state, the base output Rect is produced by the global display/screen fallback and has zero origin. This is stronger than merely saying that screen fallback is a likely candidate: the inspected branch conditions and returned runtime zeros select that path.
+
+The exact managed/native class identity of the global object and the semantic names of its virtual methods are not independently established from symbols; retain the description “global display/screen fallback” rather than inventing class or method names.
+
+### 21.4 Interpretation of remaining raw values
+
+- `Camera+0x4C4 = 1` and byte `Camera+0x4D9 = 0` were not read by helper `0x0072E988` or the shared dimension helper `0x0072EBA0` in the inspected pixelRect/pixelWidth/pixelHeight paths. Their meanings remain unknown and they do not explain the selected base-surface branch.
+- Do not assign semantics to these values from this single sample.
+
+### 21.5 Resulting pixelRect formula for this sample
+
+The pixelRect helper applies the normalized viewport at +0x3B4 to the base output Rect, then clamps to the base bounds. Since the normalized viewport is [0,0,1,1] and the selected fallback base Rect has origin (0,0), the resulting pixelRect is:
+```
+x = 0
+y = 0
+width = global display/screen width
+height = global display/screen height
+```
+
+The numeric width and height have not yet been read from the active Unity path. Earlier portrait diagnostics and the Projection matrix aspect ratio are consistent with 720×1612, but that is a cross-check, not a direct measurement of this sample's pixelRect dimensions.
+
+### 21.6 Next bounded validation
+
+Do not repeat viewport or matrix-offset scans. The remaining camera-coordinate boundary is numeric output dimensions and same-position projection comparison. Obtain the actual active output width/height (preferably from the existing Unity pixelWidth/pixelHeight path or a directly comparable active-surface observation), then compare manual Projection×View coordinates with Unity WorldToScreenPoint/WorldToViewportPoint for the same world position.
