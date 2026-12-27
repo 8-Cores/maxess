@@ -595,3 +595,21 @@ Static disassembly of the exact targets:
 Each virtual method is a trivial 32-bit field getter. Given the Display object in r0, the width method returns the value at object+0xD0 and the height method returns object+0xD4. The caller in helper 0x0072E988 stores these returned values as base output Rect width and height. Therefore DisplayObject+0xD0/+0xD4 are now directly mapped to the numeric dimensions consumed by Camera.pixelRect's global display fallback.
 
 Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_dimensions_probe.c. It reads the singleton object and the two fields five times at 50 ms intervals, without invoking target methods. Host Clang syntax validation passed; runtime result is pending. With the observed normalized Camera.rect=(0,0,1,1), the final pixelRect will be (0,0,width,height) once these values are returned.
+
+## 22. Runtime display dimensions and numeric pixelRect derivation
+
+The user executed `camera_display_dimensions_probe.c`. It read the global Display singleton and the two backing fields previously mapped by exact Thumb disassembly:
+
+- Display object: `0xDF477EE0`;
+- `Display+0xD0` width field at `0xDF477FB0`: `1612`;
+- `Display+0xD4` height field at `0xDF477FB4`: `720`.
+
+All five samples returned exactly 1612×720. The probe completed its plausibility check and confirmed no writes, calls, or hooks.
+
+The same runtime camera sample had normalized viewport Rect `(0,0,1,1)`. Static disassembly established that the pixelRect helper scales this normalized Rect into the base output Rect returned by the global display fallback and clamps it to the base bounds. Therefore, for this sample, the derived pixelRect is `(x=0, y=0, width=1612, height=720)`.
+
+Evidence distinction: width/height are direct runtime reads from the fields returned by the two native virtual getters; the final pixelRect tuple is derived from those reads, the runtime normalized rect, and the recovered helper dataflow. Unity's pixelRect getter itself was not invoked.
+
+This establishes a landscape output surface, not a portrait one. The captured Projection matrix ratio `0.7736207/1.732051 ≈ 0.44677` agrees with `720/1612`, i.e. height/width. Earlier notes that interpreted this ratio as portrait evidence are superseded.
+
+Next bounded task: determine whether a safe same-world-position comparison can be made between manual View×Projection math and Unity's WorldToScreenPoint/WorldToViewportPoint result. Avoid repeating the already-closed display and viewport probes.
