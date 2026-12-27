@@ -1,0 +1,210 @@
+# TH Camera — Deep Static Binary Analysis
+**Date:** 2026-12-27  
+**Target:** com.dts.freefireth, ARMv7 / ELF32  
+**Scope:** dump.cs, libil2cpp.so, libunity.so, global-metadata.dat and project file inventory. Static analysis only; no runtime camera probe was run.
+
+## 1. Executive result
+
+This pass resolves the managed-to-native camera-object chain and the managed camera API contract. It does **not** resolve the native C++ Camera object's internal matrix-storage offsets.
+
+The confirmed ordinary (unpatched fallback) route is:
+
+`MatchGame + 0x78` → CameraControllerManager → `get_GameCamera()` fallback reads manager `+0x10` → managed UnityEngine.Camera → inherited UnityEngine.Object `m_CachedPtr` at managed Camera `+0x08` → native Unity Camera object.
+
+The decisive new evidence is the body of UnityEngine.Object.GetCachedPtr at libil2cpp RVA 0x9D79108:
+`ldr r0, [r0, #0x8]`
+`bx lr`
+This is direct native confirmation of the managed cached-pointer field, not a convention inferred from another Unity build.
+
+The Camera matrix properties are engine-backed internal calls. Their IL2CPP wrappers allocate output buffers (64 bytes for Matrix4x4; 16 bytes for Rect), resolve a native function pointer, invoke it, and copy the return data. They do not load a matrix from a fixed offset in the managed Camera object.
+
+## 2. Artifact identity
+
+- libunity.so: 15,663,012 bytes; ELF32 little-endian ARM EABI5; Build ID 16b9c376b85a7dc0; SHA-256 651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321.
+- libil2cpp.so: 173,727,088 bytes; ELF32 ARM EABI5; Build ID 6cc3f7107c35930334b4337ea37bb0760d1dfb37.
+- dump.cs: 69,504,587 bytes; SHA-256 65bd410833b6abb9a003855dac45000d651cbd03b2ca89144e233c4a9977e399.
+- .note.unity in libunity.so explicitly records Unity Technologies version 2018.4.12f1_0. This establishes the engine version of this library only. It does not independently establish the Free Fire APK release or OB number.
+
+## 3. MatchGame and camera-manager path
+
+### 3.1 MatchGame → manager
+
+dump.cs declares MatchGame.m_CameraControllerManager at object offset +0x78. GetCameraControllerManager is RVA 0x6BCAB84.
+
+Native fallback disassembly:
+- 0x6BCABD0: ldr r0, [r4, #0x78]
+- 0x6BCABD4: pop {r4, r5, r11, pc}
+
+The method begins with an IL2CPP/IFix patch-dispatch preamble. If the patch check takes the no-patch branch, the field load above is executed. If a runtime patch is active, the alternate dispatch path may override the getter. Therefore +0x78 is statically confirmed as the normal fallback field access, not a guarantee about every patched runtime invocation.
+
+### 3.2 manager → GameCamera
+
+dump.cs TypeDefIndex 34338 declares:
+- Camera field HAOKEMHFCMJ at +0x10
+- Camera field KDKLNFCKKMI at +0x14
+- CameraControllerBase[] at +0x20
+
+get_GameCamera is RVA 0x6AD9838. Its no-patch fallback at 0x6AD9884 executes:
+- ldr r0, [r4, #0x10]
+- pop {r4, r5, r11, pc}
+
+This ties the getter's ordinary return path to the Camera-typed field at manager +0x10. The +0x14 Camera field remains a separate, semantically unclassified field; it is not needed for the ordinary GameCamera fallback chain.
+
+The same patch-dispatch qualification applies: an active runtime method patch could replace the fallback result.
+
+## 4. Managed Camera → native Camera
+
+dump.cs inheritance chain:
+- Camera : Behaviour
+- Behaviour : Component
+- Component : Object
+- Object declares private IntPtr m_CachedPtr at +0x08.
+
+Object.GetCachedPtr is RVA 0x9D79108. The ARM32 body is exactly:
+- 0x9D79108: ldr r0, [r0, #0x8]
+- 0x9D7910C: bx lr
+
+This proves that the Unity managed object's native cached pointer is read from managed object offset +0x08. Because Camera inherits Object through Behaviour and Component, the same inherited field position applies to a managed Camera instance.
+
+**Resolved:** managed GameCamera object → native Unity Camera pointer at managed Camera +0x08.
+
+**Not implied:** the native C++ Camera object's C++ member offsets. The cached pointer identifies the native object; it does not disclose that object's internal layout.
+
+## 5. Camera class layout and why matrix offsets are not managed fields
+
+dump.cs Camera (TypeDefIndex 42338) extends Behaviour. Its listed fields are static callback delegates; it declares no instance Matrix4x4 fields for view or projection. Its public matrix properties are methods, not instance data members.
+
+The inherited m_CachedPtr is the one managed-side link into the native object. Therefore, looking for a managed Camera+constant matrix offset is the wrong model for this build.
+
+This does not prove that the native C++ Camera has no cached matrix members. It proves only that the IL2CPP-managed Camera wrapper does not declare them and that the public getters go through native calls.
+
+## 6. Internal-call API contract proved from the TH binaries
+
+dump.cs and libil2cpp.so agree on the following methods:
+
+| API | Managed wrapper RVA | Injected/native-call wrapper RVA | Result |
+|---|---:|---:|---|
+| get_worldToCameraMatrix | 0x9D1E318 | 0x9D1E3B4 | Matrix4x4, 64 bytes |
+| get_projectionMatrix | 0x9D1E518 | 0x9D1E5B4 | Matrix4x4, 64 bytes |
+| get_pixelRect | 0x9D1DF9C | 0x9D1E00C | Rect, 16 bytes |
+| WorldToScreenPoint | 0x9D1E764 | 0x9D1E7FC | Vector3, 12 bytes |
+| WorldToViewportPoint | 0x9D1E860 | 0x9D1E8F8 | Vector3, 12 bytes |
+
+The Camera-related method signatures are present as strings in libil2cpp.so:
+- UnityEngine.Camera::get_worldToCameraMatrix_Injected(UnityEngine.Matrix4x4&)
+- UnityEngine.Camera::get_projectionMatrix_Injected(UnityEngine.Matrix4x4&)
+- UnityEngine.Camera::get_pixelRect_Injected(UnityEngine.Rect&)
+- UnityEngine.Camera::WorldToScreenPoint_Injected(UnityEngine.Vector3&,UnityEngine.Camera/MonoOrStereoscopicEye,UnityEngine.Vector3&)
+- UnityEngine.Camera::WorldToViewportPoint_Injected(UnityEngine.Vector3&,UnityEngine.Camera/MonoOrStereoscopicEye,UnityEngine.Vector3&)
+
+Disassembly of the matrix getter wrappers shows:
+1. A 64-byte stack output buffer is allocated and zero-initialized.
+2. A signature string is passed to the internal-call resolver helper at RVA 0x9F23E70.
+3. The resolved function pointer is cached.
+4. The pointer is invoked with the managed Camera instance and output buffer.
+5. The 64-byte result is copied to the managed Matrix4x4 return buffer.
+
+The WorldToScreenPoint and WorldToViewportPoint wrappers likewise resolve and call native function pointers. Their injected interfaces use a Camera instance, input Vector3 reference, eye selector, and output Vector3 reference.
+
+The matching internal-call names also occur in libunity.so's .rodata. This establishes that the engine-side binding names exist. The native implementation addresses and native object member offsets were not recovered in this pass.
+
+## 7. Matrix and Rect data layout
+
+dump.cs declares Matrix4x4 as 16 floats in 64 bytes:
+- m00 at +0x00, m10 +0x04, m20 +0x08, m30 +0x0C
+- m01 at +0x10, m11 +0x14, m21 +0x18, m31 +0x1C
+- m02 at +0x20, m12 +0x24, m22 +0x28, m32 +0x2C
+- m03 at +0x30, m13 +0x34, m23 +0x38, m33 +0x3C
+
+The dump annotates these as NativeName m_Data[0] through m_Data[15]. The 16-byte Rect output is:
+- x at +0x00
+- y at +0x04
+- width at +0x08
+- height at +0x0C
+
+These are layouts of the **getter output structures**. They are not offsets inside the native Camera object.
+
+## 8. Projection route: a stronger alternative to guessing matrix offsets
+
+The engine API gives two possible exact-projection interfaces:
+- Camera.WorldToScreenPoint(worldPosition)
+- Camera.WorldToViewportPoint(worldPosition)
+
+WorldToScreenPoint returns pixel-space coordinates; Unity documents the screen origin at lower-left and its z component as distance from the camera. WorldToViewportPoint returns coordinates normalized relative to the camera viewport, with bottom-left (0,0), top-right (1,1), and z as distance from the camera.
+
+Therefore, if an in-process call path is available, the engine itself can provide reference projected coordinates without reverse-engineering matrix storage. The getter APIs can also return the exact 64-byte view and projection matrices.
+
+For the current external read-only memory-reader architecture, these managed calls cannot simply be invoked by reading memory. If the implementation remains strictly out-of-process/read-only, it still needs either:
+1. the native Camera matrix storage location, once resolved; or
+2. a separately justified in-process call mechanism.
+
+Do not conflate the availability of an API with the ability of an external reader to execute it.
+
+## 9. Deep inspection of libunity.so and the remaining boundary
+
+libunity.so is stripped:
+- no .symtab section;
+- no .debug_info/.debug_line sections;
+- only 420 .dynsym entries;
+- no dynamically exported symbol names matching Camera, projection, WorldToScreenPoint, or pixelRect;
+- .ARM.exidx retains unwind/function-start metadata, but not the missing C++ names or member layout.
+
+The binary contains camera binding strings, including:
+- UnityEngine.Camera::get_projectionMatrix_Injected at file offset 0xABA06
+- UnityEngine.Camera::get_worldToCameraMatrix_Injected at 0xD397A
+- UnityEngine.Camera::WorldToScreenPoint_Injected at 0x1196BE
+- UnityEngine.Camera::WorldToViewportPoint_Injected at 0x125492
+- UnityEngine.Camera::get_pixelRect_Injected at 0x136A94
+
+A bounded cross-reference pass checked direct absolute-pointer occurrences, relocation addends, ARM PC-relative literal-load/add patterns, and immediate MOVW/MOVT/PC-relative address construction for these exact binding-name locations. It did not recover a direct code/data reference that identifies the corresponding native C++ handler. This is a negative result for the searched reference forms, not proof that no indirect registration or computed lookup exists.
+
+### 9.1 Critical debug-symbol lead
+
+The ELF has a .gnu_debuglink section naming exactly:
+- libunity.sym.so
+
+The associated CRC bytes are 37 E0 89 19, interpreted little-endian as 0x1989E037. The library Build ID is 16b9c376b85a7dc0.
+
+The exact matching public-symbol file is therefore the next high-value static artifact. A random libunity.sym.so from another Unity version, ABI, backend, or build configuration must not be trusted. Verify the candidate by Build ID and the debuglink CRC before using its symbol names.
+
+The expected Unity installation location for the IL2CPP ARMv7 public symbols in the matching editor distribution is:
+Editor/Data/PlaybackEngines/AndroidPlayer/Variations/il2cpp/Release/Symbols/armeabi-v7a/libunity.sym.so
+
+If engine code stripping was enabled in the original app build, the game's symbols package may instead contain libunity.sym.so. The project Library inventory currently contains neither libunity.sym.so nor an accompanying symbols.zip.
+
+Unity's Android symbol documentation explains that public symbol files provide function-name resolution, while a separate debug-information file would be needed for richer source/debug metadata. Unity community guidance for older editor versions also points to the Editor installation's AndroidPlayer/Variations/.../Symbols path. Use exact identity checks; do not accept a same-version label by itself.
+
+## 10. Free Fire MAX comparison — strictly separate
+
+The historical MAX ARM64 investigation found its own chain and matrix positions:
+- NativeCamera +0x80: View
+- NativeCamera +0xC0: Projection
+- NativeCamera +0x100: ViewProjection
+
+Those were supported by MAX runtime captures and VP≈P×V validation. They remain MAX-only observations. The TH chain now established is a managed Camera object whose inherited native pointer is at managed +0x08. There is no evidence tying TH's native Camera layout to MAX's NativeCamera layout. Do not test or use MAX +0x80/+0xC0/+0x100 in TH.
+
+## 11. Final evidence ledger
+
+| Question | Status | Evidence |
+|---|---|---|
+| Engine version of this libunity | Confirmed | .note.unity = 2018.4.12f1_0 |
+| MatchGame camera manager fallback field | Confirmed | getter fallback loads this+0x78 |
+| GameCamera fallback field | Confirmed | getter fallback loads manager+0x10 |
+| Camera field is UnityEngine.Camera | Confirmed | dump field type |
+| Camera managed cached native pointer | Confirmed | inherited Object.m_CachedPtr+0x08 and GetCachedPtr load |
+| Native Camera pointer chain | Confirmed for no-patch fallback | combined dump + disassembly |
+| Camera view/projection getter APIs | Confirmed | dump + native wrappers + binding signatures |
+| PixelRect getter API | Confirmed | dump + native wrapper |
+| W2S / Viewport projection APIs | Confirmed | dump + native wrappers + signatures |
+| Matrix4x4 / Rect output layouts | Confirmed | dump structure declarations |
+| Native C++ Camera member offsets for View/Projection/VP | Unresolved | stripped libunity; no matched symbols/handler mapping |
+| Runtime patch state for the two game getters | Unresolved | static dispatch preamble, no runtime observation |
+| TH matrix freshness/ordering and P×V numerical parity | Unresolved | no TH runtime matrix capture |
+
+## 12. Recommended continuation
+
+Do not write another generic matrix-offset scan and do not reuse MAX offsets. The shortest useful next step is to acquire the matching libunity.sym.so or symbols.zip, verify Build ID and debuglink CRC, then resolve the Camera internal-call handler names/addresses against libunity.so. That may expose the native handler entrypoints and narrow the C++ Camera data path.
+
+If the symbol file still does not expose the relevant static/native implementation, the remaining proof requires either a carefully bounded runtime observation of the native Camera pointer and candidate matrix data, or a controlled in-process call to the existing Unity getter/API. The runtime branch should compare returned matrices / projected points against the same camera and same frame; do not infer offsets from plausible-looking floats alone.
+
+No new runtime probe was run and no TH matrix-storage offset is being asserted in this report.
