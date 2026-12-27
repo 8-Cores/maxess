@@ -576,3 +576,22 @@ The global display/screen fallback reached by helper 0x0072E988 calls a Thumb ac
 The caller reads the object's vtable, calls the function pointer at byte offset +0x5C, then calls the function pointer at +0x60. The first return value is stored as Rect width and the second as Rect height. These are safe operational labels from the call/dataflow; do not invent the singleton's exact class or native method names.
 
 Added read-only runtime probe FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_vtable_probe.c. It resolves the singleton from libunity base + 0x00F258D4, reads its vtable and the two method pointers, then captures 32 bytes from each method target. It makes no target calls and performs no writes, hooks, or patches. Host Clang syntax validation passed. Runtime execution is pending; use its returned method RVAs/code bytes for the next static disassembly step. Numeric dimensions are not yet directly measured.
+
+## 21. Display virtual dimension methods are direct field getters
+
+Runtime vtable probe result from the user:
+- Display singleton slot: 0xE32ED8D4 (libunity base 0xE23C8000 + RVA 0x00F258D4);
+- Display object: 0xDF477EE0;
+- vtable: 0xE32839BC;
+- width target: Thumb 0xE282F227, RVA 0x00467226;
+- height target: Thumb 0xE282F22D, RVA 0x0046722C.
+
+Static disassembly of the exact targets:
+
+`0x00467226: ldr.w r0, [r0, #0xd0]; bx lr`
+
+`0x0046722C: ldr.w r0, [r0, #0xd4]; bx lr`
+
+Each virtual method is a trivial 32-bit field getter. Given the Display object in r0, the width method returns the value at object+0xD0 and the height method returns object+0xD4. The caller in helper 0x0072E988 stores these returned values as base output Rect width and height. Therefore DisplayObject+0xD0/+0xD4 are now directly mapped to the numeric dimensions consumed by Camera.pixelRect's global display fallback.
+
+Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_display_dimensions_probe.c. It reads the singleton object and the two fields five times at 50 ms intervals, without invoking target methods. Host Clang syntax validation passed; runtime result is pending. With the observed normalized Camera.rect=(0,0,1,1), the final pixelRect will be (0,0,width,height) once these values are returned.
