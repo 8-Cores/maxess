@@ -1299,7 +1299,7 @@ Current TH `CameraControllerManager` is TypeDefIndex 34338. Its instance fields 
 
 Its `get_GameCamera()` is RVA `0x6AD9838`.
 
-ARM32 disassembly of `0x6AD9838` shows an IL2CPP method-resolution/dispatch path; its fallback branch executes `ldr r0, [r4, #0x10]` and returns. This is direct native evidence that the getter's fallback reads the Camera field at manager `+0x10). The dump independently confirms that `+0x10` is a Camera-typed field. Treat this as a strong getter/backing-field match, while retaining the dispatch-path qualification rather than claiming every runtime invocation must take the fallback branch.
+ARM32 disassembly of `0x6AD9838` shows an IL2CPP method-resolution/dispatch path; its fallback branch executes `ldr r0, [r4, #0x10]` and returns. This is direct native evidence that the getter's fallback reads the Camera field at manager `+0x10`. The dump independently confirms that `+0x10` is a Camera-typed field. Treat this as a strong getter/backing-field match, while retaining the dispatch-path qualification rather than claiming every runtime invocation must take the fallback branch.
 
 A related cross-check: `CameraControllerBase.get_TargetCamera()` at RVA `0x6AD7FA4` has a fallback load from `[this + 0x18]`; the base-class dump declares its protected Camera field at `+0x18`. This demonstrates the same generated getter pattern and corroborates the field-load interpretation.
 
