@@ -208,3 +208,79 @@ Do not write another generic matrix-offset scan and do not reuse MAX offsets. Th
 If the symbol file still does not expose the relevant static/native implementation, the remaining proof requires either a carefully bounded runtime observation of the native Camera pointer and candidate matrix data, or a controlled in-process call to the existing Unity getter/API. The runtime branch should compare returned matrices / projected points against the same camera and same frame; do not infer offsets from plausible-looking floats alone.
 
 No new runtime probe was run and no TH matrix-storage offset is being asserted in this report.
+
+## 13. Exact symbol-source acquisition and validation (2026-12-27)
+
+### 13.1 Official Unity build identity
+
+The official Unity 2018.4.12f1 release page records:
+- Release date: 2019-10-28.
+- Changeset: `59ddc4c59b4f`.
+- Official Unity Hub locator: `unityhub://2018.4.12f1/59ddc4c59b4f`.
+
+The corresponding official Windows Android Build Support installer URL is:
+`https://download.unity3d.com/download_unity/59ddc4c59b4f/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2018.4.12f1.exe`
+
+The expected installed public-symbol path for a non-engine-stripped IL2CPP Release ARMv7 build is:
+`Editor\\Data\\PlaybackEngines\\AndroidPlayer\\Variations\\il2cpp\\Release\\Symbols\\armeabi-v7a\\libunity.sym.so`
+
+The release page and official package URL establish an exact candidate source; they do not by themselves prove the candidate file's identity. The file must still pass the local checks below.
+
+### 13.2 Critical condition: Strip Engine Code
+
+Unity 2018.4 defines Strip Engine Code as an IL2CPP-only setting that removes unused engine modules/classes. Unity's Android Logcat symbol-path guidance distinguishes the source of libunity symbols:
+- If Strip Engine Code is disabled, use the matching IL2CPP / Release / ABI symbol file from the Unity installation.
+- If Strip Engine Code is enabled, use the libunity symbol file from the game's generated `*.symbols.zip`, not the generic editor-installation symbol file.
+
+The target app's build setting is not available in the present artifact set. Do not infer it from APK size or from the existence of .gnu_debuglink. Therefore the installed editor file is a candidate, not an assumed match.
+
+### 13.3 Required local validation
+
+Current target libunity.so:
+- Build ID: `16b9c376b85a7dc0`.
+- .gnu_debuglink filename: `libunity.sym.so`.
+- .gnu_debuglink CRC bytes: `37 E0 89 19`.
+- Expected GNU debuglink CRC32 integer: `0x1989E037`.
+
+A candidate symbol file is accepted only if:
+1. Its GNU Build ID is exactly `16b9c376b85a7dc0`.
+2. Its GNU debuglink CRC32 is exactly `0x1989E037`.
+3. It is the ARM32/armeabi-v7a, IL2CPP, Release symbol variant.
+
+Filename, Unity version label, or a plausible addr2line output alone is insufficient. If the editor-installation candidate fails either identity check, stop using it and seek the game's build-generated symbols.zip. Do not force symbolication against a mismatched file.
+
+### 13.4 Current acquisition limitation
+
+The official release page and exact installer URL were verified, but the binary installer/symbol payload was not downloaded into the analysis container during this pass. No matching `libunity.sym.so` is currently present in the project Library. Consequently, no CameraScripting handler name or native matrix offset is newly claimed.
+
+### 13.5 Unity C# reference source cross-check
+
+The public UnityCsReference branch `2018.4` README identifies its source snapshot as Unity 2018.4.36f1, a later patch within the same LTS line. Its `Runtime/Export/Camera.bindings.cs` declares Camera as a native-backed Unity component and lists native header dependencies including `Runtime/Camera/Camera.h` and `Runtime/Camera/RenderManager.h`. It exposes view/projection and world/screen APIs as extern native-backed members, but it does not publish the corresponding C++ class definitions or memory member offsets.
+
+This is contextual corroboration only. Because the public branch is 2018.4.36f1 rather than the target library's exact 2018.4.12f1, do not use it to assert exact native handler identities or layouts.
+
+Reference:
+`https://github.com/Unity-Technologies/UnityCsReference/blob/2018.4/Runtime/Export/Camera.bindings.cs`
+
+### 13.6 Static cross-reference recheck
+
+The current libunity ELF section map includes:
+- `.rodata`: VA/file offset `0x0009A040`, size `0x0010AD0D`.
+- `.text`: VA/file offset `0x001B3010`, size `0x00CFEB08`.
+- `.rel.dyn`: file offset `0x000044A4`, size `0x0003EF50`.
+- `.gnu_debuglink`: file offset `0x00EEFB08`, size `0x14`.
+
+Relevant Camera Internal Call strings are at:
+- Projection matrix: file offset/VA `0xABA06`.
+- World-to-camera matrix: `0xD397A`.
+- WorldToScreenPoint: `0x1196BE`.
+- WorldToViewportPoint: `0x125492`.
+- pixelRect: `0x136A94`.
+
+A direct exact-target search of .rel.dyn did not identify relocation entries to these string VAs. This supports the earlier conclusion that the registration link is not a simple direct pointer relocation in this image; it does not exclude indirect registration, hashed lookup, generated registration tables, or computed references.
+
+## 14. Updated stopping point
+
+The static route now has a precisely specified next artifact. The unresolved boundary is no longer “find some Unity symbols”; it is “obtain the exact ARM32 IL2CPP Release libunity symbol file that matches Build ID 16b9c376b85a7dc0 and debuglink CRC 0x1989E037.”
+
+Once that exact file is available, resolve the Camera Internal Call handler symbols, map their ARM addresses to the stripped libunity image, and inspect their references to native Camera/RenderManager state. If the symbol file cannot be obtained, do not fabricate native Camera offsets; retain the existing getter/API path and use a bounded runtime validation only as the next evidence source.
