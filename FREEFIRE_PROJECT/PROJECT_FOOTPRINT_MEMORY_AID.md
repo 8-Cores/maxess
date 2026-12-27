@@ -1347,3 +1347,39 @@ Static TH binary evidence now supports this managed path:
 The matrix APIs are available as engine-backed getters, but no direct TH native matrix-storage offsets have been identified. The next bounded question is how the current TH Camera instance's native object is reached and how its matrix data can be read/validated without assuming the MAX layout. The current managed UnityEngine.Object cached native pointer convention at `+0x08` is a candidate route to inspect, not yet a matrix-offset proof.
 
 No runtime camera probe has been performed in this update. Keep the next test read-only and limited to confirming the camera object/native pointer and matrix-related data behavior; do not reuse the old MAX offsets as TH facts.
+
+## 15. TH camera — deep static binary analysis (2026-12-27)
+
+A deeper static pass against the current TH binaries supersedes the “cached pointer +0x08 is only a candidate” note in §14.5.
+
+### Newly confirmed
+
+- Unity version note in libunity.so is exactly 2018.4.12f1_0. This identifies the engine library, not the APK release/OB.
+- The ordinary GetCameraControllerManager() fallback at RVA 0x6BCAB84 loads MatchGame+0x78.
+- The ordinary CameraControllerManager.get_GameCamera() fallback at RVA 0x6AD9838 loads manager+0x10, which dump.cs declares as a Camera field.
+- Camera inherits Behaviour → Component → Object. Object declares m_CachedPtr at +0x08.
+- Object.GetCachedPtr() at RVA 0x9D79108 disassembles to ldr r0,[r0,#0x8]; bx lr. Therefore managed Camera+0x08 is the native Unity object pointer. This is direct ARM32 binary proof.
+- Both game getters contain IL2CPP/IFix patch-dispatch preambles. The +0x78 and +0x10 field paths are their normal no-patch fallbacks; runtime patch activation was not observed.
+- Camera has no managed instance Matrix4x4 fields. View/projection/pixelRect/W2S/viewport are engine-backed getters/internal calls, not managed field reads.
+- get_worldToCameraMatrix resolves UnityEngine.Camera::get_worldToCameraMatrix_Injected and passes a 64-byte Matrix4x4 output buffer to a cached function pointer.
+- get_projectionMatrix similarly resolves UnityEngine.Camera::get_projectionMatrix_Injected and returns 64 bytes.
+- get_pixelRect_Injected returns a 16-byte Rect.
+- WorldToScreenPoint_Injected and WorldToViewportPoint_Injected take a Camera, input Vector3, eye selector and output Vector3.
+- Matrix4x4 output layout is 16 float32 values at +0x00..+0x3C in four groups. Rect output is x/y/width/height at +0/+4/+8/+0xC.
+
+### Native libunity investigation boundary
+
+- libunity.so SHA-256 651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321; Build ID 16b9c376b85a7dc0.
+- The image is stripped: no .symtab or .debug_info/.debug_line; .dynsym has 420 entries and no camera/projection/W2S symbols.
+- Camera internal-call names exist in .rodata, but the bounded pointer/relocation/ARM PC-relative reference scan did not recover direct references to the corresponding native C++ handler addresses. This does not prove no indirect registration path exists.
+- .gnu_debuglink names libunity.sym.so; recorded CRC bytes are 37 E0 89 19 (little-endian uint32 0x1989E037). The exact matching symbol file or symbols.zip was not in the current TH project Library inventory.
+- Do not use a symbol file unless its Build ID and debuglink CRC match this libunity binary.
+
+Full report: FREEFIRE_PROJECT/DOCUMENTATION/reports/TH_CAMERA_STATIC_BINARY_DEEP_ANALYSIS_2026-12-27.md
+
+### Updated current status
+
+Managed-to-native Camera pointer chain is now statically closed for the normal no-patch fallback:
+MatchGame+0x78 → CameraControllerManager → get_GameCamera fallback → manager+0x10 Camera → inherited Camera/Object+0x08 m_CachedPtr → native Unity Camera.
+
+Native C++ Camera matrix-storage offsets (View/Projection/VP) remain unresolved. The next static artifact required is the matching libunity.sym.so; the next runtime branch, only if symbols do not resolve the handlers, is a narrow read-only validation using the actual TH native Camera pointer. Do not transplant MAX ARM64 matrix offsets.
