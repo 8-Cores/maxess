@@ -734,3 +734,21 @@ The first integrated probe returned a valid MatchGame/replication-dictionary con
 The exact new-probe defect was that `read_remote_string()` called the aligned `ptr_ok()` predicate on an IL2CPP class-name `char*`. Such strings may be unaligned. The established `playernetwork_transform_probe.c` uses `string_ptr_ok()` to validate the address range without requiring alignment, and the established `transform_motion_correlation_probe.c` also reads class-name strings without an alignment restriction. The integrated probe accidentally reintroduced the previously corrected bug, rejecting valid class-name pointers before comparing the string.
 
 Thus `PLAYERNETWORK_COUNT=0` was a class-name reader failure, not a registry-layout or inheritance problem. The erroneous integrated source was removed. Do not repeat PlayerNetwork discovery, identity classification, or Transform tests; reuse the archived, validated `transform_motion_correlation_probe.c` and the accepted Candidate-A XYZ result. The integration should consume those established paths and retain the unaligned string-pointer correction.
+
+## 27. Bounded manual W2S candidate probe (2026-12-27)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/th_manual_w2s_candidate_probe.c`.
+
+The probe combines only previously established paths:
+- active `PlayerNetwork` enumeration from `MatchGame.m_ReplicationEntitis`, with unaligned class-name string pointers accepted by range validation;
+- Candidate-A Transform record XYZ at `+0x00/+0x04/+0x08`, with parent index printed for audit;
+- managed Camera chain through `MatchGame+0x78`, manager `+0x10`, and managed Camera cached native pointer `+0x08`;
+- native View `+0x60`, Projection `+0xA0), normalized viewport `+0x3B4), and raw dirty flags;
+- Display singleton and dimensions through the already recovered `libunity+0x00F258D4` slot and Display object `+0xD0/+0xD4);
+- manual column-major matrix-times-column-vector projection and top-left-origin screen conversion.
+
+No PlayerNetwork, Transform, XYZ, matrix-slot, viewport, or Display discovery is repeated. No Unity function is invoked and no memory is written.
+
+**Boundary:** the Transform record XYZ is output as `UNCOMPOSED`, not as proven world position. The calculated screen XY is consequently marked candidate-only. The probe does not compose parent transforms, compare against Unity's WorldToScreenPoint at runtime, or draw 2D boxes. Dirty flags are read but not refreshed; raw matrices may be stale when a corresponding flag is set.
+
+The source commit is `6ace14bc252d5a14bd187b8ef9eab59e2e9d620c`. Compiler syntax validation and user runtime execution remain pending.
