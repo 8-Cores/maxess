@@ -3,9 +3,11 @@
  * Read-only, timed raw-record sampler for com.dts.freefireth (ARM32).
  *
  * Run separately for two phases:
- *   su -c "$HOME/transform_motion_correlation_probe 0xPLAYER_NETWORK stationary"
- *   su -c "$HOME/transform_motion_correlation_probe 0xPLAYER_NETWORK moving"
+ *   su -c "$HOME/transform_motion_correlation_probe stationary"
+ *   su -c "$HOME/transform_motion_correlation_probe moving"
  *
+ * Automatically runs playernetwork_transform_probe and selects the first
+ * PlayerNetwork with a valid managed/native Transform chain.
  * Re-resolves the complete Candidate-A chain on every sample.
  * Does not assign semantic meaning to any raw record word.
  */
@@ -107,6 +109,41 @@ static void print_hex(const unsigned char *data, size_t size) {
         printf("%02X%s", data[i], (i + 1 == size) ? "" : " ");
 }
 
+static int discover_player_network(uint32_t *player) {
+    FILE *fp = popen("$HOME/playernetwork_transform_probe", "r");
+    if (!fp) { fprintf(stderr, "Cannot start PlayerNetwork discovery probe.\n"); return 0; }
+    char line[512];
+    uint32_t candidate = 0;
+    pid_t discovery_pid = -1;
+    int found = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (!strncmp(line, "PID,", 4)) {
+            discovery_pid = (pid_t)strtol(line + 4, NULL, 10);
+        } else if (!strncmp(line, "PLAYERNETWORK_RECORD,", 21)) {
+            candidate = 0;
+        } else if (!strncmp(line, "PLAYER_NETWORK,", 15)) {
+            unsigned long v = strtoul(line + 15, NULL, 0);
+            if (v <= UINT32_MAX) candidate = (uint32_t)v;
+        } else if (!strncmp(line, "NATIVE_TRANSFORM,", 17)) {
+            unsigned long v = strtoul(line + 17, NULL, 0);
+            if (candidate && v <= UINT32_MAX && ptr_ok((uint32_t)v)) {
+                *player = candidate;
+                found = 1;
+                break;
+            }
+        }
+    }
+    int status = pclose(fp);
+    if (discovery_pid > 0 && discovery_pid != g_pid) {
+        fprintf(stderr, "Discovery PID mismatch: %d vs %d\n", discovery_pid, g_pid);
+        return 0;
+    }
+    if (!found || status != 0) {
+        fprintf(stderr, "No valid PlayerNetwork chain found (status=%d).\n", status);
+        return 0;
+    }
+    return 1;
+}
 static int take_sample(uint32_t player, unsigned sample,
                        const char *phase, const struct timespec *start) {
     uint32_t managed = 0, native = 0, hierarchy = 0, index = 0;
@@ -180,28 +217,15 @@ static int take_sample(uint32_t player, unsigned sample,
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) {
-        fprintf(stderr,
-            "Usage: %s PLAYER_NETWORK_ADDRESS stationary|moving\n", argv[0]);
+    if (argc != 2) {
+        fprintf(stderr, "Usage: %s stationary|moving\n", argv[0]);
         return 2;
     }
-
-    char *end = NULL;
-    errno = 0;
-    unsigned long parsed = strtoul(argv[1], &end, 0);
-    if (errno || !end || *end || parsed > UINT32_MAX ||
-        !ptr_ok((uint32_t)parsed)) {
-        fprintf(stderr, "Invalid ARM32 PlayerNetwork address.\n");
-        return 2;
-    }
-
-    const char *phase = argv[2];
+    const char *phase = argv[1];
     if (strcmp(phase, "stationary") && strcmp(phase, "moving")) {
         fprintf(stderr, "Phase must be stationary or moving.\n");
         return 2;
     }
-
-    uint32_t player = (uint32_t)parsed;
     g_pid = find_target_pid();
     if (g_pid <= 0) {
         fprintf(stderr, "Target process com.dts.freefireth not found.\n");
@@ -214,9 +238,12 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    uint32_t player = 0;
+    if (!discover_player_network(&player)) { close(g_fd); return 1; }
     printf("TEST,TRANSFORM_MOTION_CORRELATION_PROBE\n");
     printf("MODE,READ_ONLY\nTARGET_PACKAGE,com.dts.freefireth\n");
     printf("TARGET_ABI,ARM32_ELF32\nPID,%d\n", g_pid);
+    printf("PLAYER_NETWORK_DISCOVERY,AUTO\n");
     printf("PLAYER_NETWORK,0x%08" PRIx32 "\n", player);
     printf("PHASE,%s\nSAMPLE_COUNT,%d\n", phase, SAMPLE_COUNT);
     printf("INTERVAL_MS,1000\n");
