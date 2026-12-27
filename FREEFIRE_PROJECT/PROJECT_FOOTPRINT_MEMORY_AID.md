@@ -1902,24 +1902,17 @@ Output interpretation:
 Runtime execution is pending. The first returned output should be checked for plausible parent depth, finite coordinates, sensible local/world differences, positive clip.w for visible players, and coherent screen-coordinate movement as the camera rotates. Do not repeat the completed camera discovery probes.
 
 
-## 28. Integrated W2S probe rejected: replication type mismatch (2026-12-27)
+## 28. Integrated W2S probe failure — unaligned IL2CPP class-name pointer (2026-12-27)
 
-The user executed the initial `player_world_to_screen_probe.c` and reported:
+The user executed the initial `player_world_to_screen_probe.c` and reported a valid MatchGame/replication-dictionary context (count 44, entries-array length 89), but `PLAYERNETWORK_COUNT=0`.
 
-- MatchGame and the replication dictionary were reached successfully;
-- dictionary count 44, backing entries-array length 89;
-- `PLAYERNETWORK_COUNT=0`.
+**Correction:** the previous interpretation that PlayerNetwork could not be stored in the replication dictionary was wrong. The existing validated probes already enumerate PlayerNetwork instances from `MatchGame.m_ReplicationEntitis` at `MatchGame+0x6C`. The inheritance path is compatible with the dictionary's declared base type: `PlayerNetwork : Player : AttackableEntity : COWReplicationEntity : ReplicationEntity : Entity`. The dictionary is heterogeneous at runtime and its values include PlayerNetwork objects.
 
-The zero count is explained by a source-level type mismatch in the probe, not by evidence that the match has no players.
+The exact defect is in the new probe's string-pointer validation:
+- It used the aligned object-pointer predicate `ptr_ok()` inside `read_remote_string()`.
+- IL2CPP class-name pointers are `char*` and may be unaligned.
+- The established `playernetwork_transform_probe.c` already has a separate `string_ptr_ok()` that checks only the valid address range.
+- The established `transform_motion_correlation_probe.c` likewise reads class-name strings without imposing 4-byte alignment.
+- The new probe reintroduced the old alignment bug, causing valid PlayerNetwork class names to be rejected before the class-name comparison. This fully explains the zero count; it is not a registry or inheritance failure.
 
-Exact TH dump.cs declarations:
-- `MatchGame.m_ReplicationEntitis` at `+0x6C` is `Dictionary<uint, ReplicationEntity>`;
-- `ReplicationEntity : Entity` (TypeDefIndex 38844);
-- `Player : AttackableEntity` (TypeDefIndex 34147);
-- `PlayerNetwork : Player` (TypeDefIndex 34713).
-
-Therefore PlayerNetwork is not a subtype of ReplicationEntity. The probe incorrectly treated every value in the ReplicationEntity dictionary as a direct PlayerNetwork object and filtered by the exact runtime class name `PlayerNetwork`. A zero result is expected from that invalid assumption and must not be interpreted as an empty player registry.
-
-The previous integrated probe source was removed from `TEST_BLOCKS`; do not run or reuse its download command. Its assumptions about the registry source are withdrawn. The camera/matrix math section is not implicated by this failure, but no player projection was actually reached.
-
-Next task: trace the Player/PlayerNetwork instance collection from the actual TH player-management path, separately from the ReplicationEntity and LReplicationEntity dictionaries. Reconcile that path against the already observed local-player pointer and the match object's Player-typed collections before writing a replacement integration probe. Do not guess a field offset or repurpose the replication dictionary merely because its count/array shape looks plausible.
+The erroneous integrated source was removed from `TEST_BLOCKS`. Do not repeat player discovery or Transform tests. Reuse the already validated enumeration/identity/Transform implementation in `TEST_BLOCKS/transform_motion_correlation_probe.c` and the proven position result in §§12–13. The remaining task is to integrate those existing results with the already established camera projection math, preserving the separate string-pointer validator.
