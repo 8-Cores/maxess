@@ -723,3 +723,18 @@ Five snapshots are taken at 250 ms intervals. The code is strictly read-only: no
 **Validation boundary:** the camera matrix convention, projection path, viewport mapping, and dimension source are already supported by prior static/runtime evidence. The new integration's runtime output is still pending. In particular, ancestor-composed world XYZ must be checked against controlled player movement and camera rotation before treating it as closed. The probe intentionally labels it `COMPOSED_CANDIDATE`.
 
 No further camera cache, viewport, display, or matrix-layout discovery is needed. The next review should use this one probe's output to decide whether the world-position composition and resulting screen coordinates are coherent.
+
+
+## 26. Integrated probe failure: PlayerNetwork is not a ReplicationEntity value type (2026-12-27)
+
+The first integrated probe returned a valid MatchGame/replication-dictionary context (count 44, entries array length 89) but zero values whose exact class name was `PlayerNetwork`.
+
+This is explained by the TH type hierarchy in dump.cs:
+- `MatchGame.m_ReplicationEntitis` is `Dictionary<uint, ReplicationEntity>`;
+- `ReplicationEntity : Entity`;
+- `Player : AttackableEntity`;
+- `PlayerNetwork : Player`.
+
+PlayerNetwork is therefore not a subclass of ReplicationEntity. The probe's direct exact-class filter was structurally invalid. Its zero count is not evidence that there are no players, nor does it invalidate the camera matrix/projection findings. However, the probe did not reach position extraction or projection for any player.
+
+The erroneous probe file was removed from `FREEFIRE_PROJECT/TEST_BLOCKS/`. Do not reuse it. The replacement must first recover the correct Player/PlayerNetwork collection path from TH player-management/match-state structures and independently verify it against the already observed local-player pointer and Player-typed collections. Keep the ReplicationEntity and LReplicationEntity dictionaries conceptually separate.
