@@ -613,3 +613,49 @@ Evidence distinction: width/height are direct runtime reads from the fields retu
 This establishes a landscape output surface, not a portrait one. The captured Projection matrix ratio `0.7736207/1.732051 ≈ 0.44677` agrees with `720/1612`, i.e. height/width. Earlier notes that interpreted this ratio as portrait evidence are superseded.
 
 Next bounded task: determine whether a safe same-world-position comparison can be made between manual View×Projection math and Unity's WorldToScreenPoint/WorldToViewportPoint result. Avoid repeating the already-closed display and viewport probes.
+
+
+## 23. Matrix convention and projection-wrapper analysis
+
+### 23.1 Matrix storage convention
+
+The exact UnityEngine.Matrix4x4 declaration in dump.cs maps offsets 0x00/0x04/0x08/0x0C to m00/m10/m20/m30, then 0x10 onward to m01/m11/etc. This establishes column-major float storage. The declared operator Matrix4x4.op_Multiply(Matrix4x4 lhs, Vector4 vector) is at RVA 0x9D62B54; its ARM32 implementation uses VFP/NEON multiply-accumulate instructions and writes a four-float Vector4 result, consistent with matrix-times-column-vector semantics.
+
+### 23.2 Projection coefficients independently confirm the layout
+
+The runtime Projection array was:
+
+    0.7736207,0,0,0,
+    0,1.732051,0,0,
+    0,0,-1.00002,-1,
+    0,0,-0.200002,0
+
+Under the column-major mapping this yields m22=-1.00002, m32=-1, m23=-0.200002, and m33=0. The perspective divide therefore uses clip.w=-viewZ, as expected for Unity camera space where points in front have negative view-space Z. This is an independent numeric confirmation of the field-layout interpretation.
+
+### 23.3 Manual World-to-Screen equations
+
+For world homogeneous position p=(x,y,z,1):
+
+    view = View × p
+    clip = Projection × view
+    ndcX = clip.x / clip.w
+    ndcY = clip.y / clip.w
+    u = (ndcX + 1) / 2
+    v = (ndcY + 1) / 2
+    screenX = pixelRect.x + u * pixelRect.width
+    screenY_bottomLeft = pixelRect.y + v * pixelRect.height
+    screenY_topLeft = 720 - screenY_bottomLeft
+
+For this runtime sample pixelRect=(0,0,1612,720), so screenX=806*(1+ndcX) and screenY_topLeft=360*(1-ndcY). Require finite values and clip.w>0 before division. The Y conversion uses the measured output height 720, not the width 1612. Clip-space z/w is not WorldToScreenPoint's returned z distance.
+
+### 23.4 Static recovery of native projection cache slots
+
+The exact dump.cs wrapper RVAs are WorldToScreenPoint(Vector3)=0x9D1EB54, WorldToViewportPoint(Vector3)=0x9D1EBA0, WorldToScreenPoint_Injected=0x9D1E7FC, and WorldToViewportPoint_Injected=0x9D1E8F8. The public wrappers select Mono eye value 2. The injected wrappers lazily resolve their native internal calls; they only marshal arguments and dispatch, not calculate the projection. Independent ARM32 PC-relative decoding gives the cache slots WorldToScreenPoint_Injected at libil2cpp.so RVA 0x0A5BEEC4 and WorldToViewportPoint_Injected at RVA 0x0A5BEF40.
+
+The associated ICall resolver strings are present in the exact libil2cpp binary. A zero cache value means the wrapper has not cached a target yet; it does not prove the native function is absent.
+
+### 23.5 New read-only cache probe and boundary
+
+Added FREEFIRE_PROJECT/TEST_BLOCKS/camera_projection_icall_probe.c. It reads only the two global cache slots and, if already populated with a pointer inside libunity.so .text, captures 64 bytes for static disassembly. It never invokes either engine method, writes memory, hooks, or patches. Host Clang syntax validation passed with -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only.
+
+Next: inspect any cached native target returned by the probe. If both are zero, do not invoke Unity engine code from an arbitrary Termux thread merely to populate them. The manual matrix formula is statically supported, but a same-position runtime comparison against Unity's API remains open.
