@@ -1093,3 +1093,20 @@ Interpretation limits:
 ### Source warning correction (2026-12-27)
 
 The successful compile emitted multi-character constant warnings because two NUL character literals in `read_remote_string` were written as `'\\\\0'` instead of `'\\0'`. Corrected both literals in `TEST_BLOCKS/transform_motion_correlation_probe.c`; this is a source-quality fix and does not alter the memory-reading logic.
+
+
+### Moving-phase result and same-entity selection correction (2026-12-27)
+
+User-provided moving-phase output:
+- PID remained `19153`.
+- Automatic discovery selected `PlayerNetwork=0x5bb8c000` at dictionary index `1`, whereas the preceding stationary run selected `0x621ff000` at index `14`. These are different objects, so the two phases are not a valid same-entity motion-correlation pair.
+- In the moving run, samples 1–6 had a stable pointer chain and byte-identical 0x30-byte raw records. Samples 7–8 failed with `NATIVE_OBJECT_INVALID`; final status was `PARTIAL` (6 complete, 2 failed).
+- This establishes only that the selected object's chain was readable for six samples before its native pointer became invalid. It does not establish movement correlation or position semantics.
+
+Sampler correction:
+- Added optional explicit PlayerNetwork address argument: `stationary|moving [PlayerNetwork_hex]`.
+- When supplied, discovery scans the live replication dictionary for that exact object, verifies its runtime class is `PlayerNetwork`, and validates its managed/native Transform chain before sampling.
+- For a paired run in the same still-running process, run stationary in auto mode, then pass its reported `PLAYER_NETWORK` address to moving. If the process/session changes or the object is no longer registered, explicit lookup fails instead of silently choosing another entity.
+- Source commit: ad7bd1ededf65262fc716503a2f9d1f044bb2a03.
+
+Next action: compile the updated source, run stationary in auto mode, then run moving with the exact address printed by stationary. Keep the process/session unchanged. Do not interpret the prior runs as a correlation result.
