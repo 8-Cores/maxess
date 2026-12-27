@@ -1046,3 +1046,19 @@ Final architectural correction to `TEST_BLOCKS/transform_motion_correlation_prob
 - The 0x30-byte record remains raw data; no World Position/XYZ semantics are assigned.
 
 Both previous failures were launch/infrastructure failures, not evidence against the Transform chain. No stationary/moving dataset exists yet. Run the standalone probe once in the stationary condition, then once while moving; compare `PLAYER_NETWORK` identity across phases before interpreting raw changes.
+
+
+
+### Runtime diagnosis 3 — executed artifact does not match standalone source (2026-12-27)
+
+User's latest run still emitted:
+- Compiler warning at line 124 for the multi-character literal `'\\\\0'`, which should be the single-character terminator `'\\0'`.
+- Runtime error `execv playernetwork_transform_probe: No such file or directory`.
+
+Verified current repository source `TEST_BLOCKS/transform_motion_correlation_probe.c` (blob SHA `dc3ac3b260d32bb2f2bf61b6cfcfd99a31bfdab1`):
+- Contains inline `discover_player_network(uint32_t *player)`.
+- Contains no `execv`, helper name `playernetwork_transform_probe`, pipe-based helper launch, or the reported `slash` line.
+- Therefore the compiler/runtime output is inconsistent with the current standalone source in the repository. The likely issue is a stale local source/binary or a download/compile command that did not replace the intended file; this is not a new failure of the inlined discovery logic.
+- No memory discovery or stationary/moving samples were collected in this run.
+
+Next run must delete the old local source and binary, download the current repository source, assert that helper-launch strings are absent, compile that exact path, and only then execute the standalone binary. Do not interpret any previous output as Transform-chain evidence.
