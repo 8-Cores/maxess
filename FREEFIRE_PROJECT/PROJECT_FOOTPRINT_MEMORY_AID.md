@@ -1928,3 +1928,23 @@ The probe reads the existing Candidate-A Transform record position at offsets `+
 **Critical evidence boundary:** the emitted XYZ is explicitly `UNCOMPOSED`; it is not labelled world-space. Therefore emitted screen coordinates are diagnostic candidates only. Parent-transform composition remains unimplemented/unclosed in this probe. The probe also does not invoke Unity's WorldToScreenPoint, refresh dirty matrices, draw boxes, write memory, hook, or patch.
 
 The source was committed, but a compiler syntax check has not been run in this environment. Runtime execution is pending. On runtime, first inspect matrix finite status, dirty flags, player count, and whether the projected coordinates are plausible; do not treat plausible screen coordinates alone as proof that raw record XYZ is world-space.
+
+
+## 30. Root-position and Camera View freshness validation probe (2026-12-28)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/th_world_position_view_freshness_probe.c` (latest blob SHA `7509d4d601af5fd2bc158fb00d0f245cf6cf49b1`; latest source commit `4ddf6206a5558f7678e42aa9ac864170360308b1`).
+
+The probe addresses exactly two unresolved spatial dependencies:
+
+1. **Candidate-A world-position semantics:** enumerate current `PlayerNetwork` objects, match the local entity by `m_Match+0x94` pointer identity, and report each Candidate-A XYZ tuple with its raw parent index. It then compares the local tuple against camera world position inferred from the inverse rigid View matrix (`-Rᵀt`) and tracks their distance while the local player remains stationary.
+2. **View-cache freshness:** capture View and Projection matrices plus their dirty bytes for 24 samples at 250 ms intervals. Report adjacent-sample matrix deltas and whether View changes while the View dirty byte is set or clear. The probe does not invoke a Unity getter or refresh the cache.
+
+Capture procedure: keep the local player stationary; gently rotate the camera for the first three seconds, then stop for the remaining three seconds.
+
+Interpretation is deliberately bounded:
+- parent index `-1` is reported as a root candidate, not independently treated as proof of world space;
+- stable local XYZ and a stable, nearby inferred camera position provide a cross-check, not a direct `Transform.position` comparison;
+- a dirty byte alone does not prove staleness; interpret it together with View deltas and the controlled camera-rotation interval;
+- the transform backing-buffer capacity is not asserted.
+
+The source performs read-only driver reads only. No writes, hooks, patches, Unity calls, cache refreshes, or overlay drawing. Runtime result is pending. Focused report: `FREEFIRE_PROJECT/DOCUMENTATION/reports/TH_WORLD_POSITION_VIEW_FRESHNESS_2026-12-28.md`.
