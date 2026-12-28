@@ -2023,3 +2023,17 @@ Scope and evidence boundary:
 - Build/run is intended from Termux with Clang and no external library dependency.
 
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
+
+## 33. Overlay host clarification — authorized test application / Termux APK integration (2026-12-28)
+
+The user clarified the environment and the immediate engineering request:
+
+- The target application in this testing context is **not the actual public Free Fire game**. It is an authorized test build used for this experiment. Do not carry forward the earlier assumption that the user is asking to deploy an overlay against a live commercial multiplayer match.
+- The immediate goal is to add an Android overlay host/interface that the existing C program can use to display its rectangle output. The question is specifically about the Android UI/overlay bridge, not another box-rasterization test.
+- The user has MT Manager, a backup copy of the APK, and reports that android.permission.SYSTEM_ALERT_WINDOW has already been added to the APK manifest. They are able to rebuild/re-sign the APK.
+- The previous am start attempt for MANAGE_OVERLAY_PERMISSION failed with an empty package: URI in the error. This does not establish whether the manifest edit is correct or whether the OS exposes the settings activity.
+- Manifest declaration alone is insufficient: the APK still needs an Android component (normally a Service) that obtains a WindowManager, creates a TYPE_APPLICATION_OVERLAY window, and hosts a drawing surface (View/Canvas or SurfaceView). The C renderer can be connected through JNI or a local IPC channel; pure Termux C does not directly obtain an Android WindowManager instance.
+- Preferred next work: inspect the actual edited APK manifest/package identity and current Termux APK structure before giving MT Manager-specific modification steps. Then add the smallest overlay-host component and required lifecycle/permission flow, keeping the C drawing engine as the renderer. Do not assume the user has already added an Activity/Service; only the permission declaration is confirmed.
+- Keep the standalone ANSI rectangle demo classified as a terminal renderer test. It does not validate Android overlay creation or the bridge to C.
+
+Evidence status: user-reported environment clarification and manifest edit; APK itself has not yet been inspected in this conversation. No claim that the overlay is already functional.
