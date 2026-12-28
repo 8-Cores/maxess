@@ -2,57 +2,71 @@
 
 ## Verified target
 
-The supplied `classes.dex` was identified as Termux DEX (DEX 035). It contains:
+The supplied `classes.dex` is Termux DEX (DEX 035). It contains `com.termux.app.TermuxActivity` and the context-menu method:
 
-- `com.termux.app.TermuxActivity`
-- `onCreateContextMenu(Landroid/view/ContextMenu;Landroid/view/View;Landroid/view/ContextMenu$ContextMenuInfo;)V`
-- `onContextItemSelected(Landroid/view/MenuItem;)Z`
+```smali
+.method public final onCreateContextMenu(Landroid/view/ContextMenu;Landroid/view/View;Landroid/view/ContextMenu$ContextMenuInfo;)V
+```
 
-The existing `onCreateOptionsMenu` path calls `mTerminalView.showContextMenu()`. The overlay action therefore belongs in the TerminalView context menu, not in a newly invented toolbar menu.
+The existing `onCreateOptionsMenu` path calls `mTerminalView.showContextMenu()`. The overlay action belongs in the TerminalView context menu.
 
-## Add these source files
+## Required Smali files
 
-Copy both files into the same Smali root as `TermuxActivity.smali`:
+Copy **all four** files from this directory into the matching package path under the decoded APK's active Smali root:
 
+- `smali/com/termux/overlay/OverlayService.smali`
+- `smali/com/termux/overlay/OverlayService$OverlayView.smali`
 - `smali/com/termux/overlay/OverlayMenuInstaller.smali`
 - `smali/com/termux/overlay/OverlayMenuClickListener.smali`
 
-Keep the previously added `OverlayService.smali` and `OverlayService$OverlayView.smali`.
+The two launcher files are separate classes. Having only the Service and OverlayView files in the APK is not sufficient.
 
-## One-line insertion
+## Correct insertion (preserves the Activity reference)
 
-Open `com/termux/app/TermuxActivity.smali` and locate:
+In the decoded `com/termux/app/TermuxActivity.smali`, locate the method above. Its original declaration uses `.registers 8`, and its body reuses `p0` as a result register (`move-result p0`). Therefore, do **not** pass `p0` at the end of the method: it no longer reliably contains the Activity reference.
+
+Make these two edits only within this method:
+
+1. Change `.registers 8` to `.registers 9`.
+2. Immediately after the register declaration, save the Activity reference in the newly available local register:
 
 ```smali
-.method public onCreateContextMenu(Landroid/view/ContextMenu;Landroid/view/View;Landroid/view/ContextMenu$ContextMenuInfo;)V
+    .registers 9
+
+    move-object v4, p0
 ```
 
-Insert this call **after the existing menu-building code and immediately before the method's final `return-void`**:
+Then, immediately before the method's final `return-void`, add:
 
 ```smali
-invoke-static {p0, p1}, Lcom/termux/overlay/OverlayMenuInstaller;->install(Landroid/content/Context;Landroid/view/ContextMenu;)V
+    invoke-static {v4, p1}, Lcom/termux/overlay/OverlayMenuInstaller;->install(Landroid/content/Context;Landroid/view/ContextMenu;)V
 ```
 
-No local-register increase is required: the call uses only parameter registers `p0` (the Activity/Context) and `p1` (the ContextMenu). Do not insert it into `onCreateOptionsMenu`.
+Do not add this call before the early `return-void` in the `:cond_7` branch, which exits when there is no current terminal session. Do not modify `onContextItemSelected`.
 
-If the method has more than one reachable `return-void`, place the call before each return that exits after the original menu has been populated. Do not place it before a branch that exits without creating the context menu.
+Increasing the register count from 8 to 9 creates local register `v4`; parameter aliases are adjusted by Smali automatically. The saved `v4` retains the Activity even after the original code overwrites `p0`.
 
-## Click behavior
+## Manifest
 
-The installer adds a menu row titled **Show test rectangle**. Its listener starts the already-registered, non-exported `OverlayService` from the visible Termux Activity context. The listener returns `true` to mark the menu action handled. The original `onContextItemSelected` implementation remains untouched.
+Inside the existing `<application>` element, retain the service declaration:
+
+```xml
+<service
+    android:name="com.termux.overlay.OverlayService"
+    android:exported="false" />
+```
+
+The `SYSTEM_ALERT_WINDOW` permission must also be declared at manifest level. Do not duplicate either entry if already present.
 
 ## Build and test
 
-1. Confirm the Manifest still contains `SYSTEM_ALERT_WINDOW` and the service declaration from `AndroidManifest.service-snippet.xml`.
-2. Rebuild and sign the APK.
-3. Open Android Settings → Apps → Termux → Display over other apps; enable access.
-4. Open Termux, open the TerminalView context menu, and tap **Show test rectangle**.
-5. Expected result: a transparent full-screen overlay with a fixed green outline rectangle. Tap-through is enabled by the current window flags.
-6. Stop Termux or force-stop the app to verify Android removes the window.
+1. Confirm all four Smali classes are in the same DEX root as TermuxActivity.
+2. Apply the register-preserving method patch above.
+3. Rebuild and sign the APK.
+4. Enable Android Settings → Apps → Termux → Display over other apps.
+5. Open Termux, open the TerminalView context menu, and tap **Show test rectangle**.
+6. Expected result: a transparent full-screen overlay with a fixed green outline rectangle. The current flags allow touch events to pass through.
 
-## Scope and limitations
+## Scope
 
-- This is only a static overlay-host smoke test. It does not connect C, JNI, or a LocalSocket.
-- The menu action is started from a user-visible Activity interaction; do not trigger it from a background receiver.
-- If the context menu does not show the row, first verify the insertion is in the correct `onCreateContextMenu` method and that all new Smali files are in the same DEX root.
-- If the service starts but no rectangle appears, check special overlay access and Logcat for `OverlayService` exceptions.
+This is a static overlay-host smoke test only. It does not yet connect C, JNI, or LocalSocket. Runtime success is not claimed until the rebuilt APK is launched and the rectangle is observed.
