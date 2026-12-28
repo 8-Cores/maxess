@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stddef.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,6 +125,19 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Send failed: %s\n", strerror(errno));
         close(fd);
         return 1;
+    }
+
+    {
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int ready = poll(&pfd, 1, 1500);
+        if (ready <= 0) {
+            fprintf(stderr, "No server acknowledgement within 1500 ms.\\n");
+            close(fd);
+            return 1;
+        }
     }
 
     n = recv(fd, reply, sizeof(reply) - 1, 0);
