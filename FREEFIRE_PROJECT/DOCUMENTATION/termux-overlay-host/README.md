@@ -1,52 +1,72 @@
-# Termux Overlay Host — isolated integration package
+# Termux Overlay Host
 
-**Status:** four Smali classes and integration documentation are committed. The user applied the register-preserving Activity hook, rebuilt the APK, and confirmed that Termux now launches normally. Context-menu and overlay rendering validation remain pending.
+**Status: static Android overlay smoke test passed on-device (2026-12-28).** The user rebuilt and installed the modified Termux APK, opened the TerminalView context menu, selected **Show test rectangle**, and confirmed that the green rectangle appeared.
 
-## Purpose
+This is an isolated Android UI/IPC experiment, separate from the Free Fire runtime probes. The C client defines the native-to-Android message protocol; the Android socket receiver is still pending, so the client is not yet end-to-end operational.
 
-Add a minimal Android overlay host to the Termux APK so an Android View can draw a test rectangle. The C-to-Android data bridge is deliberately out of scope.
+## Architecture
 
-## Files in this directory
+Termux hosts the native C process. Android OverlayService owns the WindowManager window and custom View. Native C does not call WindowManager directly. The planned bridge is an abstract-namespace Unix domain socket named @termux_overlay_v1. The C client sends one newline-terminated command per connection; the Android service-side receiver will parse it and update the View on the main thread.
 
-- `smali/com/termux/overlay/OverlayService.smali` — creates and removes a full-screen transparent application-overlay window.
-- `smali/com/termux/overlay/OverlayService$OverlayView.smali` — custom View that draws one fixed green outline rectangle.
-- `smali/com/termux/overlay/OverlayMenuInstaller.smali` — adds the launcher row to TermuxActivity's existing TerminalView context menu.
-- `smali/com/termux/overlay/OverlayMenuClickListener.smali` — starts OverlayService from the visible Activity when the row is tapped.
-- `TermuxActivity.context-menu.patch.md` — exact integration instructions, including preservation of the Activity register.
-- `AndroidManifest.service-snippet.xml` — service declaration for the existing application element.
+## Contents
 
-## Required APK changes
+- smali/com/termux/overlay/OverlayService.smali — overlay service and window lifecycle.
+- smali/com/termux/overlay/OverlayService$OverlayView.smali — custom Canvas view; currently draws one fixed green outline.
+- smali/com/termux/overlay/OverlayMenuInstaller.smali — adds the launch row to the TerminalView context menu.
+- smali/com/termux/overlay/OverlayMenuClickListener.smali — starts the service from the Activity context.
+- AndroidManifest.service-snippet.xml — service declaration.
+- TermuxActivity.context-menu.patch.md — Activity hook and register preservation.
+- RUNTIME_VALIDATION.md — implementation history, failure diagnoses, fixes, and test evidence.
+- IPC_PROTOCOL.md — socket and command contract.
+- c/overlay_client.c — native C command-line client.
 
-1. Copy **all four** Smali files into `smali/com/termux/overlay/` under the same active Smali root that contains `TermuxActivity.smali`. If the APK has multiple DEX roots, use the root containing TermuxActivity.
-2. Add the service declaration from `AndroidManifest.service-snippet.xml` inside the existing `<application>` element.
-3. Ensure `android.permission.SYSTEM_ALERT_WINDOW` is declared at manifest level; do not duplicate it.
-4. Patch `TermuxActivity.onCreateContextMenu` exactly as described in `TermuxActivity.context-menu.patch.md`.
+## APK integration
 
-**Important register detail:** the supplied TermuxActivity method uses `.registers 8` and later overwrites `p0` with `move-result p0`. The safe patch changes it to `.registers 9`, saves the Activity at entry using `move-object v4, p0`, and invokes the installer using `{v4, p1}` before the final return. Passing `p0` at the end is incorrect because it may no longer refer to the Activity.
+1. Copy all four Smali classes into the active Smali root containing TermuxActivity.smali.
+2. Add the service declaration inside the existing application element.
+3. Ensure SYSTEM_ALERT_WINDOW is declared once at manifest level.
+4. Patch TermuxActivity.onCreateContextMenu as described in TermuxActivity.context-menu.patch.md.
+5. Rebuild, sign, install, and grant Android's Display over other apps special access.
 
-## Runtime behavior
+### Activity register rule
 
-- Checks `Settings.canDrawOverlays(context)`; if access is absent, it stops without creating a window.
-- Uses `WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY` (`0x7f6`).
-- Uses translucent pixel format and flags `0x118`: not focusable, not touchable, and layout in screen.
-- Draws a green 4 px outline rectangle from (32, 100) to (250, 500), in view pixels.
-- The window is full-screen and transparent outside the rectangle.
-- `onStartCommand` returns `START_NOT_STICKY`.
+The method has four parameter registers. With .registers 8, v4 aliases p0; the original method later overwrites p0. The tested hook uses .registers 10, saves Activity and ContextMenu at entry in v4 and v5, then calls the installer with {v4, v5} immediately before the final return.
 
-## Not included / not yet verified
+### LayoutParams constructor rule
 
-- No JNI or LocalSocket bridge from C.
-- No dynamic rectangle list or coordinate protocol.
-- No foreground-service notification; validate the foreground interaction first.
-- No claim of successful APK rebuild, installation, or runtime display. These remain device-side validation steps.
+Use the five-argument constructor <init>(IIIII)V to set width, height, type, flags, and pixel format. The instance plus five arguments occupy six consecutive registers, so use invoke-direct/range {v1 .. v6}. Validated values:
 
-## Validation checklist
+- width / height: -1 / -1 (match parent)
+- type: 0x7f6 (2038, TYPE_APPLICATION_OVERLAY)
+- flags: 0x118 (NOT_FOCUSABLE | NOT_TOUCHABLE | LAYOUT_IN_SCREEN)
+- format: -3 (PixelFormat.TRANSLUCENT)
+- gravity: 0x33 (top-left)
 
-- [ ] All four Smali classes are present in the active DEX root.
-- [ ] Activity hook saves `p0` into `v4` and calls installer with `{v4, p1}`.
-- [ ] Manifest service entry is inside the existing application element.
-- [ ] Overlay special access is enabled in Android Settings.
-- [ ] APK rebuild and signing complete without errors.
-- [ ] Termux context menu displays **Show test rectangle**.
-- [ ] Tapping the row starts OverlayService and displays the green rectangle.
-- [ ] Service stop removes the overlay cleanly.
+## Build the C client
+
+In Termux, after downloading c/overlay_client.c:
+
+~~~
+clang -std=c11 -O2 -Wall -Wextra -Werror overlay_client.c -o overlay_client
+./overlay_client rect 32 100 218 400
+./overlay_client clear
+~~~
+
+The source is stored in this repository. The commands compile the client, but sending commands will only succeed after the Android service-side LocalServerSocket receiver is implemented and running.
+
+## Verified and pending
+
+**Verified on-device**
+- Termux starts after the Activity hook is applied.
+- Show test rectangle appears and starts the service.
+- The service creates a valid application-overlay window.
+- The green rectangle is visibly rendered over the screen.
+
+**Not yet implemented or verified**
+- Android-side socket server and message parser.
+- Dynamic rectangle coordinates in OverlayView.
+- Multiple rectangles, update cadence, and clear behavior through IPC.
+- Service lifecycle/reconnect behavior for the C client.
+- JNI is not used; the selected bridge is LocalSocket / AF_UNIX.
+
+Do not describe the C-to-Android bridge as working until the receiver is implemented and a live C command visibly changes the rectangle.
