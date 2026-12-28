@@ -70,3 +70,26 @@ The `SYSTEM_ALERT_WINDOW` permission must also be declared at manifest level. Do
 ## Scope
 
 This is a static overlay-host smoke test only. It does not yet connect C, JNI, or LocalSocket. Runtime success is not claimed until the rebuilt APK is launched and the rectangle is observed.
+
+
+## Runtime validation update (2026-12-28)
+
+The user confirmed that Termux launches normally after applying the patch. The successful register allocation is:
+
+```smali
+.registers 9
+
+move-object v4, p0
+```
+
+and the installer call immediately before the final return is:
+
+```smali
+invoke-static {v4, p1}, Lcom/termux/overlay/OverlayMenuInstaller;->install(Landroid/content/Context;Landroid/view/ContextMenu;)V
+```
+
+Why this matters: with the original `.registers 8` and four parameter registers (`p0`–`p3`), only `v0`–`v3` were local registers; `v4` aliased `p0`. Increasing the count to 9 creates a distinct local `v4`, preserving the Activity reference even though the original method later reuses `p0` for a boolean result. Passing the overwritten `p0` caused the launcher call to receive the wrong object and crash.
+
+**Validated:** APK launches after this exact register-preserving integration.
+
+**Not yet validated:** opening the TerminalView context menu, seeing **Show test rectangle**, tapping it, and observing the overlay. Do not describe the overlay itself as working until those steps are confirmed.
