@@ -313,7 +313,7 @@ int main(void) {
 
     float previous_view[16] = {0}, previous_proj[16] = {0};
     float previous_local[3] = {0};
-    uint32_t previous_cam = 0;
+    uint32_t first_cam = 0, last_cam = 0;
     int have_previous = 0;
     unsigned dirty_view_count = 0, clean_view_count = 0;
     unsigned view_changed_dirty = 0, view_changed_clean = 0;
@@ -354,6 +354,7 @@ int main(void) {
             if (players[i].object == local) { lp = &players[i]; break; }
 
         if (sample == 0) {
+            first_cam = cam;
             printf("MATCH_GAME,0x%08" PRIx32 "\nMATCH_OBJECT,0x%08" PRIx32
                    "\nLOCAL_PLAYER,0x%08" PRIx32 "\nREPLICATION_COUNT,%" PRIu32
                    "\nDICTIONARY_ARRAY_LENGTH,%" PRIu32 "\nPLAYERNETWORK_COUNT,%zu\n",
@@ -415,7 +416,7 @@ int main(void) {
         memcpy(previous_view, view, sizeof(view));
         memcpy(previous_proj, proj, sizeof(proj));
         memcpy(previous_local, lp->xyz, sizeof(previous_local));
-        previous_cam = cam;
+        last_cam = cam;
         have_previous = 1;
         if (sample == SAMPLE_COUNT - 1) {
             printf("CAMERA_POINTER_CHANGED,%s\n",
@@ -424,6 +425,7 @@ int main(void) {
         usleep(SAMPLE_INTERVAL_US);
     }
 
+    printf("CAMERA_POINTER_CHANGED,%s\\n", first_cam == last_cam ? "NO" : "YES");
     printf("SUMMARY,VIEW_DIRTY_SAMPLES,%u,VIEW_CLEAN_SAMPLES,%u"
            ",VIEW_CHANGED_WHILE_DIRTY,%u,VIEW_CHANGED_WHILE_CLEAN,%u\n",
            dirty_view_count, clean_view_count, view_changed_dirty, view_changed_clean);
