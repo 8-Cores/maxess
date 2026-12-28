@@ -1,6 +1,6 @@
 # Termux Overlay Host — isolated integration package
 
-**Status:** initial static source package; not yet built into or tested inside the user's APK.
+**Status:** static overlay host plus an in-app context-menu launcher are committed; the integrated APK still requires rebuild and runtime validation.
 
 ## Purpose
 
@@ -10,6 +10,9 @@ Add a minimal Android overlay host to the Termux APK so an Android View can draw
 
 - smali/com/termux/overlay/OverlayService.smali — creates and removes a full-screen transparent application-overlay window.
 - smali/com/termux/overlay/OverlayService$OverlayView.smali — custom View; draws one fixed green outline rectangle.
+- smali/com/termux/overlay/OverlayMenuInstaller.smali — adds the launcher row to TermuxActivity's existing TerminalView context menu.
+- smali/com/termux/overlay/OverlayMenuClickListener.smali — starts OverlayService from the visible Activity when the row is tapped.
+- TermuxActivity.context-menu.patch.md — exact integration point and build/test procedure.
 - AndroidManifest.service-snippet.xml — service declaration to add inside the existing application element.
 - This document — integration notes, corrections, and validation boundaries.
 
@@ -20,7 +23,7 @@ Add a minimal Android overlay host to the Termux APK so an Android View can draw
 3. Keep the already-present android.permission.SYSTEM_ALERT_WINDOW declaration. Do not duplicate it.
 4. Rebuild and sign the APK using MT Manager.
 
-The service is declared exported=false; it is intended to be started by a component running inside the Termux app process. This package does not yet add a launcher Activity, broadcast receiver, or call site in TermuxActivity. Therefore, adding these files alone does not provide a user-facing way to start the service. The next integration step must add a controlled in-app start action before expecting the rectangle to appear.
+The service is declared exported=false; it is started from inside the Termux app process. The launcher is an item titled **Show test rectangle** added to the existing TerminalView context menu. Apply the one-line TermuxActivity insertion documented in TermuxActivity.context-menu.patch.md; the helper and listener avoid modifying the existing onContextItemSelected implementation.
 
 ## Runtime behavior
 
@@ -42,7 +45,7 @@ The service is declared exported=false; it is intended to be started by a compon
 
 - No JNI or LocalSocket bridge from C.
 - No dynamic rectangle list or coordinate protocol.
-- No start button, Activity, or TermuxActivity patch.
+- No standalone Activity or launcher icon. The context-menu helper files are provided, but the one-line call must still be inserted into the decoded TermuxActivity.smali.
 - No foreground-service notification. Test the lifecycle in the foreground first; long-running background behavior on modern Android needs a separate foreground-service design and target-SDK review.
 - No claim that the source assembles successfully against the exact APK until MT Manager rebuild output is checked.
 - No APK modification, signing, installation, or runtime test was performed by this repository update.
@@ -53,6 +56,8 @@ The service is declared exported=false; it is intended to be started by a compon
 - [ ] Manifest service entry is inside application.
 - [ ] APK rebuild completes without Smali errors.
 - [ ] APK installs and retains the overlay special-access permission.
-- [ ] An in-app caller starts OverlayService.
+- [ ] The TermuxActivity context-menu insertion is applied.
+- [ ] The context menu displays **Show test rectangle**.
+- [ ] Tapping the row starts OverlayService.
 - [ ] The green test rectangle appears and touches pass through it.
 - [ ] Service stop removes the overlay cleanly.
