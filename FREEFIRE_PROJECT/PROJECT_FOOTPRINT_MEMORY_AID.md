@@ -2037,3 +2037,23 @@ The user clarified the environment and the immediate engineering request:
 - Keep the standalone ANSI rectangle demo classified as a terminal renderer test. It does not validate Android overlay creation or the bridge to C.
 
 Evidence status: user-reported environment clarification and manifest edit; APK itself has not yet been inspected in this conversation. No claim that the overlay is already functional.
+
+## 34. Termux Overlay Host source package added (2026-12-28)
+
+Created the isolated source/documentation directory:
+
+`FREEFIRE_PROJECT/DOCUMENTATION/termux-overlay-host/`
+
+Contents:
+- `smali/com/termux/overlay/OverlayService.smali`
+- `smali/com/termux/overlay/OverlayService$OverlayView.smali`
+- `AndroidManifest.service-snippet.xml`
+- `README.md`
+
+The corrected View source uses contiguous registers with `invoke-virtual/range {v0 .. v5}` for the six-register `Canvas.drawRect` call. It also loads `Paint.Style.STROKE` as an enum object rather than passing an integer to `Paint.setStyle`. The service checks `Settings.canDrawOverlays`, creates a transparent `TYPE_APPLICATION_OVERLAY` window, and uses flags that make the overlay non-focusable and non-touchable.
+
+Integration boundary:
+- The user's existing `SYSTEM_ALERT_WINDOW` manifest permission is retained; no duplicate permission is required.
+- The manifest snippet adds the service inside the existing `<application>` element with `exported="false"`.
+- No Activity, receiver, or TermuxActivity call site has been added. A controlled in-app start action is still required before the service can be launched from the app UI.
+- No C IPC bridge, foreground-service notification, APK rebuild, installation, or runtime validation is included. Treat this as source prepared for MT Manager integration, not as a tested working overlay.
