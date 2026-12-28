@@ -15,7 +15,7 @@ This is a diagnostic probe, not a box renderer.
 - Replication source: `MatchGame+0x6C`, enumerating active `PlayerNetwork` entries.
 - Local PlayerNetwork pointer: `m_Match+0x94`, matched by pointer identity against the enumerated objects.
 - Candidate-A Transform path: `PlayerNetwork+0x38 → managed Transform+0x08 → native Transform`; native hierarchy pointer `+0x1C`, transform index `+0x20`; hierarchy matrix-list base `+0x18`, parent-index base `+0x1C`.
-- Candidate-A record stride: `0x30`; position tuple at record `+0x00/+0x04/+0x08).
+- Candidate-A record stride: `0x30`; position tuple at record `+0x00/+0x04/+0x08`.
 - Native Camera View: `+0x60`; Projection: `+0xA0`; View dirty byte: `+0x49E`; Projection dirty byte: `+0x49C`.
 - Matrix storage and multiplication convention were previously established from the TH dump/binaries.
 
@@ -73,3 +73,25 @@ The probe never asks Unity to refresh the cache. It only observes the existing r
 ## Current status
 
 Probe committed; runtime result pending. Do not promote raw Candidate-A XYZ to final world-space status solely from the parent sentinel. Review the returned root counts, local/camera distance stability, View deltas, and dirty-byte sequence together.
+
+
+## Runtime capture interpretation (user-provided, 2026-12-28)
+
+Capture completed successfully:
+- PID 3662; `MatchGame=0x83994aa0`; local PlayerNetwork pointer `0x6ca82000).
+- Replication dictionary count 45, backing array length 89, eight PlayerNetwork objects enumerated.
+- All eight position reads succeeded; all eight reported raw parent index `-1`; the local pointer matched exactly one entry (dictionary index 19).
+- Local Candidate-A XYZ began at `(1300.62756, 0.08369, 135.90236)) and ended at `(1289.26453, -0.03743, 119.79401)).
+- Camera position inferred from the View matrix began at `(1300.14612, 0.93039, 136.99525)) and ended at `(1289.56067, 1.44174, 122.29374)).
+- Camera/local distance ranged from 1.30544 to 2.99995 units. The local position changed materially (last reported per-sample delta 3.601398), so the prescribed stationary-player condition was not met; distance stability cannot be used as a controlled stationary check.
+- Nevertheless, local XYZ and inferred camera XYZ track the same large-scale displacement over the capture, and their separation remains within about 1.3–3.0 units. Together with all eight root sentinels and zero position failures, this is strong runtime support that Candidate-A is root/world-space position data. It is not a direct comparison against Unity `Transform.position`; retain the distinction in evidence labels.
+- Camera native pointer remained stable. View dirty byte was 1 for all 24 samples; Projection dirty byte was 0 for all samples. View changed in 18 adjacent intervals while dirty; it never changed in a clean interval because no clean interval occurred. Thus the raw View cache is demonstrably dynamic, but the dirty-byte semantics and a fresh/clean state were not established.
+- Projection was bitwise-stable at the reported precision across all samples.
+- Several View max-element deltas were exceptionally large (e.g. 665.0408, 273.6430, 819.9127). These cannot be treated as ordinary smooth camera rotation without checking matrix snapshot coherence. A concurrent update/tearing or camera-state transition is possible; the current output does not distinguish them.
+
+### Evidence status after this capture
+
+- Candidate-A XYZ: **strongly supported as root/world-space position**, with a remaining direct-Unity-getter comparison gap.
+- Parent index `-1): **observed for all eight sampled entities**, but its sentinel semantics are not independently proven from the parent-array implementation.
+- View cache: **dynamic and updated during the capture**, but freshness/dirty-flag meaning remains unresolved.
+- Do not yet label the View matrix as consistently fresh merely because its values change. A follow-up should perform repeated back-to-back reads of the complete 16-float matrix per sample, validate rotation-basis magnitudes/determinant and translation continuity, and report every raw matrix only around anomalous deltas. The next capture should keep the local player stationary and rotate only the camera, as originally prescribed.
