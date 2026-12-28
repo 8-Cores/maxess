@@ -2063,3 +2063,38 @@ Integration boundary:
 - The two menu helper classes are committed, but the one-line static call must still be inserted immediately before the final `return-void` in the decoded `TermuxActivity.onCreateContextMenu` method, as detailed in `TermuxActivity.context-menu.patch.md`.
 - The user reports that the modified APK rebuilds and Termux launches successfully. This does not yet prove that the context-menu hook or overlay works at runtime.
 - No C IPC bridge, foreground-service notification, or runtime overlay validation is included.
+
+
+## 35. Termux Overlay Activity hook — register alias crash fixed (2026-12-28)
+
+The user applied the context-menu installer hook to `com/termux/app/TermuxActivity.smali`. The first integration crashed Termux on launch; removing the static installer call restored normal launch, isolating the failure to the added call path.
+
+### Root cause
+
+The target method originally declared `.registers 8` and has four parameter registers (`p0`–`p3`). This leaves only `v0`–`v3` as independent local registers; `v4` is an alias of `p0`, not a separate local. The method later executes `move-result p0`, overwriting the Activity reference with a boolean result. Therefore, passing `{p0, p1}` to the installer at the end supplies the wrong first argument. The earlier attempted `move-object v4, p0` under `.registers 8` did not preserve the Activity because `v4` aliases `p0`.
+
+### Confirmed working integration
+
+At the start of `onCreateContextMenu`:
+
+```smali
+.registers 9
+
+move-object v4, p0
+```
+
+Immediately before the method's final `return-void` (not the early return in the no-session branch):
+
+```smali
+invoke-static {v4, p1}, Lcom/termux/overlay/OverlayMenuInstaller;->install(Landroid/content/Context;Landroid/view/ContextMenu;)V
+```
+
+Increasing the register count to 9 creates a distinct local `v4`; it safely retains the Activity while the original method reuses `p0`.
+
+### Runtime evidence and boundary
+
+- User reports that the rebuilt APK now opens Termux normally with the register-preserving patch above.
+- The crash was isolated to the installer call path and resolved by correcting the register allocation and preserving the Activity reference.
+- This confirms application launch, **not** successful context-menu insertion or overlay rendering.
+- Next validation: open the TerminalView context menu, confirm **Show test rectangle** appears, tap it, and observe whether the green rectangle is displayed. If either step fails, capture the relevant Logcat exception before changing Smali again.
+- No C/JNI/LocalSocket bridge is validated or implemented by this result.
