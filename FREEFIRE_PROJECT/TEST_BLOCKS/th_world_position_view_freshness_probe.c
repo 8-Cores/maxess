@@ -419,13 +419,11 @@ int main(void) {
         last_cam = cam;
         have_previous = 1;
         if (sample == SAMPLE_COUNT - 1) {
-            printf("CAMERA_POINTER_CHANGED,%s\n",
-                   previous_cam == cam ? "NO" : "YES");
         }
         usleep(SAMPLE_INTERVAL_US);
     }
 
-    printf("CAMERA_POINTER_CHANGED,%s\\n", first_cam == last_cam ? "NO" : "YES");
+    printf("CAMERA_POINTER_CHANGED,%s\n", first_cam == last_cam ? "NO" : "YES");
     printf("SUMMARY,VIEW_DIRTY_SAMPLES,%u,VIEW_CLEAN_SAMPLES,%u"
            ",VIEW_CHANGED_WHILE_DIRTY,%u,VIEW_CHANGED_WHILE_CLEAN,%u\n",
            dirty_view_count, clean_view_count, view_changed_dirty, view_changed_clean);
