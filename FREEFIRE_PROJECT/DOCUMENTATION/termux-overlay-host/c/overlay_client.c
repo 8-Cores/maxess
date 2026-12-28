@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
         pfd.revents = 0;
         int ready = poll(&pfd, 1, 1500);
         if (ready <= 0) {
-            fprintf(stderr, "No server acknowledgement within 1500 ms.\\n");
+            fprintf(stderr, "No server acknowledgement within 1500 ms.\n");
             close(fd);
             return 1;
         }
