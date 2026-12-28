@@ -1948,3 +1948,14 @@ Interpretation is deliberately bounded:
 - the transform backing-buffer capacity is not asserted.
 
 The source performs read-only driver reads only. No writes, hooks, patches, Unity calls, cache refreshes, or overlay drawing. Runtime result is pending. Focused report: `FREEFIRE_PROJECT/DOCUMENTATION/reports/TH_WORLD_POSITION_VIEW_FRESHNESS_2026-12-28.md`.
+
+
+### Runtime result — 2026-12-28
+
+The user ran the §30 probe successfully (PID 3662). It enumerated 8 PlayerNetwork entities from replication count 45 / array length 89; all 8 position reads succeeded, all 8 raw parent indices were `-1`, and the local pointer matched exactly one entry (dictionary index 19).
+
+Candidate-A local XYZ moved from approximately `(1300.63, 0.084, 135.90)` to `(1289.26, -0.037, 119.79)`. The camera position inferred from the View matrix tracked the same displacement, while camera/local separation remained about 1.3–3.0 units. The local player was not stationary during the capture (per-sample movement reached 3.60 units), so the planned stationary-player control was not satisfied. Even so, the common displacement, close camera/local geometry, all-root observations, and zero position failures strongly support Candidate-A as root/world-space position data. A direct Unity `Transform.position` getter comparison remains absent.
+
+View dirty was 1 in all 24 samples; Projection dirty was 0 throughout. View changed in 18 adjacent intervals while dirty; there were no clean samples. Therefore View is dynamic, but the dirty flag's semantics and a demonstrably fresh/clean state remain unresolved. Projection stayed unchanged. Several View max-element deltas were unusually large (665, 274, 820), requiring a matrix-coherence check before interpreting them as normal camera motion. A concurrent update/tearing or camera-state transition remains possible.
+
+Focused runtime details and limitations are recorded in `DOCUMENTATION/reports/TH_WORLD_POSITION_VIEW_FRESHNESS_2026-12-28.md`. Do not repeat position-offset discovery. Next camera investigation, if needed, should capture repeated back-to-back full-matrix reads and basis/determinant/translation continuity, with the local player stationary and only the camera rotating.
