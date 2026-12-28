@@ -2008,3 +2008,18 @@ The user output reports `TEST_STATUS=READ_ONLY_COMPLETE`, `NO_ENGINE_CALLS=YES`,
 ### Current decision
 
 Record this as a successful **read-only candidate-projection capture**, not as final W2S validation. Do not repeat camera discovery, matrix-layout, viewport, display-size, or arithmetic-only tests. The material unresolved dependency is still a defensible player-box vertical extent/anchor derived from entity data whose world-space semantics are established. Any next step must be narrowly tied to that dependency and must not treat raw uncomposed XYZ or `NOT_TEAMMATE` as stronger evidence than observed.
+
+
+## 32. Standalone Termux ANSI box renderer demo added (2026-12-28)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/th_ansi_box_renderer_demo.c` (source commit `2eaecdc9d25fff9ffb932cc90c54163ef1df4421`).
+
+Purpose: validate the terminal-side 2D rectangle drawing primitive in plain C before considering any graphical backend. The program draws four fixed synthetic rectangles into an 80×24 character buffer, clips coordinates outside the buffer, labels each rectangle, and prints the result using ordinary ANSI terminal clear/home sequences.
+
+Scope and evidence boundary:
+- Standalone demonstration only; all coordinates are compile-time synthetic examples.
+- No process discovery, game package access, driver use, memory reads, camera data, replication data, hooks, writes, or patches.
+- It tests rectangle rasterization and terminal output only. It does not test W2S accuracy, entity geometry, or a game overlay.
+- Build/run is intended from Termux with Clang and no external library dependency.
+
+Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
