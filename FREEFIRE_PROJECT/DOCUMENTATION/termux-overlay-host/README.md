@@ -1,6 +1,6 @@
 # Termux Overlay Host — isolated integration package
 
-**Status:** four Smali classes and integration documentation are committed. The APK still requires all four classes, the register-preserving Activity hook, rebuild, and runtime validation.
+**Status:** four Smali classes and integration documentation are committed. The user applied the register-preserving Activity hook, rebuilt the APK, and confirmed that Termux now launches normally. Context-menu and overlay rendering validation remain pending.
 
 ## Purpose
 
