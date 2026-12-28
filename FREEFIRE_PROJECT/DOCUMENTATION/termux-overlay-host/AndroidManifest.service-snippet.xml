@@ -1,0 +1,4 @@
+<!-- Add this child inside the existing <application> element. -->
+<service
+    android:name="com.termux.overlay.OverlayService"
+    android:exported="false" />
