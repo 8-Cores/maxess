@@ -418,8 +418,6 @@ int main(void) {
         memcpy(previous_local, lp->xyz, sizeof(previous_local));
         last_cam = cam;
         have_previous = 1;
-        if (sample == SAMPLE_COUNT - 1) {
-        }
         usleep(SAMPLE_INTERVAL_US);
     }
 
