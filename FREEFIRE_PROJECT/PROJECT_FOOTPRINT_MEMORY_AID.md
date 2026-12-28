@@ -1959,3 +1959,52 @@ Candidate-A local XYZ moved from approximately `(1300.63, 0.084, 135.90)` to `(1
 View dirty was 1 in all 24 samples; Projection dirty was 0 throughout. View changed in 18 adjacent intervals while dirty; there were no clean samples. Therefore View is dynamic, but the dirty flag's semantics and a demonstrably fresh/clean state remain unresolved. Projection stayed unchanged. Several View max-element deltas were unusually large (665, 274, 820), requiring a matrix-coherence check before interpreting them as normal camera motion. A concurrent update/tearing or camera-state transition remains possible.
 
 Focused runtime details and limitations are recorded in `DOCUMENTATION/reports/TH_WORLD_POSITION_VIEW_FRESHNESS_2026-12-28.md`. Do not repeat position-offset discovery. Next camera investigation, if needed, should capture repeated back-to-back full-matrix reads and basis/determinant/translation continuity, with the local player stationary and only the camera rotating.
+
+
+## 31. Second manual W2S candidate capture — changed camera pose / uncomposed XYZ (2026-12-28)
+
+The user supplied a second runtime output from `th_manual_w2s_candidate_probe.c`. This capture is distinct from the earlier §29 runtime sample and must not be merged with it as though it were the same camera pose or same player positions.
+
+### Runtime context
+
+- `libil2cpp.so` base: `0x91184000`; `libunity.so` base: `0xE234B000`.
+- `MatchGame=0x83E4D550`; replication dictionary `0x871C8360`.
+- Dictionary count 51; backing array length 89.
+- Native Camera `0x6003B970`; display 1612×720; normalized viewport `(0,0,1,1)`.
+- View dirty raw byte = 1; Projection dirty raw byte = 0.
+- Matrix freshness label remains `RAW_CACHE_ONLY_DIRTY_FLAGS_NOT_REFRESHED`.
+- Seven PlayerNetwork objects enumerated.
+- The View matrix differs substantially from the earlier §29 capture, while the Projection matrix, display dimensions, and normalized viewport are unchanged. This is consistent with a different camera/scene pose, but a single snapshot does not identify whether the change came from camera rotation, translation, or another camera-state transition.
+- All seven raw parent indices were `-1`; this remains a runtime observation, not a separately proven interpretation of the parent sentinel.
+
+### Per-entity projection summary
+
+The probe used Candidate-A record XYZ at offsets `+0/+4/+8`, explicitly uncomposed and not proven world-space. UMA flags were read as follows:
+
+| Dictionary index | Relation label | clip.w | Screen point (top-left) | Viewport |
+|---:|---|---:|---:|---|
+| 27 | LOCAL | 0.090179 | (-572.958, 7770.742) | Outside |
+| 28 | NOT_TEAMMATE | 6.593750 | (1480.304, 112.432) | Inside |
+| 29 | NOT_TEAMMATE | -8.359100 | Not emitted | Behind/invalid |
+| 30 | TEAMMATE | 0.696442 | (23661.855, -1311.273) | Outside |
+| 31 | TEAMMATE | 25.335007 | (1430.588, 436.523) | Inside |
+| 32 | TEAMMATE | 5.502747 | (1118.623, 114.862) | Inside |
+| 33 | NOT_TEAMMATE | -13.662323 | Not emitted | Behind/invalid |
+
+Three of seven points were inside the viewport; two had negative `clip.w` and were rejected as behind/invalid by the probe. Two other positive-`w` points were outside the viewport. These are point-projection outcomes only, not player-box visibility or proof of enemy identity.
+
+### Interpretation and evidence boundary
+
+1. The manual matrix arithmetic produced finite candidate screen coordinates for the five entities with positive `clip.w`; two negative-`w` entities were rejected. This is consistent with the already established guarded homogeneous projection pipeline, but this capture is not an independent comparison against Unity's WorldToScreenPoint output.
+2. The local point and one teammate point project far outside the viewport, while two teammates and one `NOT_TEAMMATE` point fall inside. Do not infer a classification error from this: the input XYZ is explicitly uncomposed, and a root record's projected point is not a box anchor.
+3. The two `NOT_TEAMMATE` entities with negative `clip.w` are behind/invalid under this candidate projection. `NOT_TEAMMATE` remains only a relationship label, never a synonym for enemy.
+4. The changed View matrix is not evidence of matrix corruption by itself. The capture has no paired time-series or coherent repeated-read validation, so it cannot settle View freshness, tearing, or dirty-flag semantics. Dirty=1 remains uninterpreted.
+5. No parent composition, Unity API comparison, upper/lower body anchor extraction, or box drawing occurred. Therefore this run does not close the 2D-box geometry stage.
+
+### Test integrity
+
+The user output reports `TEST_STATUS=READ_ONLY_COMPLETE`, `NO_ENGINE_CALLS=YES`, and `NO_WRITES_HOOKS_PATCHES=YES`. The probe limitation is explicit: no parent composition, no Unity API comparison, and no box.
+
+### Current decision
+
+Record this as a successful **read-only candidate-projection capture**, not as final W2S validation. Do not repeat camera discovery, matrix-layout, viewport, display-size, or arithmetic-only tests. The material unresolved dependency is still a defensible player-box vertical extent/anchor derived from entity data whose world-space semantics are established. Any next step must be narrowly tied to that dependency and must not treat raw uncomposed XYZ or `NOT_TEAMMATE` as stronger evidence than observed.
