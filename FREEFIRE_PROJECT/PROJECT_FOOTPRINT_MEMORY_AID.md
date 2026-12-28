@@ -2047,13 +2047,19 @@ Created the isolated source/documentation directory:
 Contents:
 - `smali/com/termux/overlay/OverlayService.smali`
 - `smali/com/termux/overlay/OverlayService$OverlayView.smali`
+- `smali/com/termux/overlay/OverlayMenuInstaller.smali`
+- `smali/com/termux/overlay/OverlayMenuClickListener.smali`
 - `AndroidManifest.service-snippet.xml`
+- `TermuxActivity.context-menu.patch.md`
 - `README.md`
 
 The corrected View source uses contiguous registers with `invoke-virtual/range {v0 .. v5}` for the six-register `Canvas.drawRect` call. It also loads `Paint.Style.STROKE` as an enum object rather than passing an integer to `Paint.setStyle`. The service checks `Settings.canDrawOverlays`, creates a transparent `TYPE_APPLICATION_OVERLAY` window, and uses flags that make the overlay non-focusable and non-touchable.
 
+The supplied Termux `classes.dex` was inspected and confirmed to contain `com.termux.app.TermuxActivity`. Its existing `onCreateOptionsMenu` path invokes `mTerminalView.showContextMenu()`; the relevant insertion point is therefore `onCreateContextMenu(ContextMenu, View, ContextMenuInfo)`. A separate installer/listener pair now adds **Show test rectangle** to that existing context menu and starts the service from the visible Activity context. This avoids changing the existing `onContextItemSelected` logic.
+
 Integration boundary:
 - The user's existing `SYSTEM_ALERT_WINDOW` manifest permission is retained; no duplicate permission is required.
 - The manifest snippet adds the service inside the existing `<application>` element with `exported="false"`.
-- No Activity, receiver, or TermuxActivity call site has been added. A controlled in-app start action is still required before the service can be launched from the app UI.
-- No C IPC bridge, foreground-service notification, APK rebuild, installation, or runtime validation is included. Treat this as source prepared for MT Manager integration, not as a tested working overlay.
+- The two menu helper classes are committed, but the one-line static call must still be inserted immediately before the final `return-void` in the decoded `TermuxActivity.onCreateContextMenu` method, as detailed in `TermuxActivity.context-menu.patch.md`.
+- The user reports that the modified APK rebuilds and Termux launches successfully. This does not yet prove that the context-menu hook or overlay works at runtime.
+- No C IPC bridge, foreground-service notification, or runtime overlay validation is included.
