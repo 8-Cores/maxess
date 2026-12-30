@@ -36,12 +36,12 @@ jobs:
       - name: Build debug APK
         working-directory: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB
         run: gradle --no-daemon assembleDebug
-      - name: Verify both native self-test assets are packaged
+      - name: Verify both native self-test binaries are packaged
         working-directory: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          unzip -l "$APK" | grep -F "assets/armeabi-v7a/ffth_driver_selftest"
-          unzip -l "$APK" | grep -F "assets/arm64-v8a/ffth_driver_selftest"
+          unzip -l "$APK" | grep -F "lib/armeabi-v7a/libffth_driver_selftest.so"
+          unzip -l "$APK" | grep -F "lib/arm64-v8a/libffth_driver_selftest.so"
       - uses: actions/upload-artifact@v4
         with:
           name: projection-lab-debug-apk
