@@ -2023,3 +2023,20 @@ Scope and evidence boundary:
 - Build/run is intended from Termux with Clang and no external library dependency.
 
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
+
+
+## 33. Standalone Android Projection Lab APK branch (2026-12-30)
+
+Created isolated branch `feature/ffth-projection-lab-apk` from `main` for an independent Android test application under `FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/`.
+
+Initial scaffold:
+- Android Gradle project, package `org.maxess.projectionlab`, Java Activity and custom Canvas View.
+- Native C library compiled with CMake and loaded through JNI.
+- C implements column-major Matrix4x4 × column-vector multiplication, guarded homogeneous divide, and top-left screen coordinate mapping.
+- Synthetic identity-matrix fixture renders local/ally labels and candidate rectangles.
+- Root workflow: `.github/workflows/ffth-projection-lab.yml`; builds debug APK and uploads `projection-lab-debug-apk` artifact.
+- ABIs configured: `armeabi-v7a` and `arm64-v8a`; min SDK 23; compile SDK 35; JDK 17 / Gradle 8.9 / NDK 27.0.12077973 / CMake 3.22.1.
+
+Scope boundary: this standalone APK is an offline renderer/projection harness only. It does not launch or attach to Free Fire, read game memory, access `/dev/phmeop`, connect to the kernel driver, request overlay permission, or consume live replication data. The initial identity fixture validates JNI execution and screen mapping/drawing only; it does not validate live-game W2S accuracy or entity geometry. Do not describe the APK as a live-game validation tool.
+
+Initial implementation commits are on the application branch only. CI execution and APK artifact are not yet verified; source scaffold still requires a first Actions build and compile-error fixes if any.
