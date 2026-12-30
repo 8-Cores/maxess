@@ -1,6 +1,7 @@
 /*
  * ffth_driver_selftest.c
  * Read-only driver transport validation against this helper's OWN memory.
+ * Exercises exact reads and a three-stage self-owned pointer chain.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -29,6 +30,27 @@ typedef struct {
     char *name;
     uintptr_t base;
 } ModuleBase;
+
+typedef struct {
+    uint32_t magic;
+    uint32_t value;
+} SelfLeaf;
+
+typedef struct {
+    uintptr_t leaf_ptr;
+    uint32_t tag;
+    uint32_t reserved;
+} SelfNode;
+
+typedef struct {
+    uintptr_t node_ptr;
+    uint32_t tag;
+    uint32_t reserved;
+} SelfRoot;
+
+static const SelfLeaf g_leaf = {0x4C454146u, 0x13579BDFu};
+static const SelfNode g_node = {(uintptr_t)&g_leaf, 0x4E4F4445u, 0u};
+static const SelfRoot g_root = {(uintptr_t)&g_node, 0x524F4F54u, 0u};
 
 static int read_exact(int fd, pid_t pid, uintptr_t address,
                       void *buffer, size_t size) {
@@ -101,13 +123,12 @@ int main(void) {
     printf("MODULE_BASE,OK,module=%s,base=0x%" PRIxPTR "\n",
            module_name, module.base);
 
-    const uintptr_t source = (uintptr_t)&sentinel[0];
-    if (!read_exact(fd, self, source, observed, sizeof(observed))) {
+    if (!read_exact(fd, self, (uintptr_t)&sentinel[0],
+                    observed, sizeof(observed))) {
         close(fd);
         puts("TEST_STATUS,FAIL,stage=exact_read_self");
         return 12;
     }
-
     if (memcmp(sentinel, observed, sizeof(sentinel)) != 0) {
         fprintf(stderr, "READ_COMPARE,FAIL,expected=");
         for (size_t i = 0; i < sizeof(sentinel); ++i)
@@ -120,8 +141,57 @@ int main(void) {
         puts("TEST_STATUS,FAIL,stage=byte_compare");
         return 13;
     }
-
     puts("READ_COMPARE,OK,bytes=16");
+
+    SelfRoot root_copy;
+    SelfNode node_copy;
+    SelfLeaf leaf_copy;
+    memset(&root_copy, 0, sizeof(root_copy));
+    memset(&node_copy, 0, sizeof(node_copy));
+    memset(&leaf_copy, 0, sizeof(leaf_copy));
+
+    if (!read_exact(fd, self, (uintptr_t)&g_root,
+                    &root_copy, sizeof(root_copy))) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_root_read");
+        return 14;
+    }
+    if (root_copy.tag != 0x524F4F54u ||
+        root_copy.node_ptr != (uintptr_t)&g_node) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_root_validation");
+        return 15;
+    }
+    puts("CHAIN_STAGE,1,ROOT,OK");
+
+    if (!read_exact(fd, self, root_copy.node_ptr,
+                    &node_copy, sizeof(node_copy))) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_node_read");
+        return 16;
+    }
+    if (node_copy.tag != 0x4E4F4445u ||
+        node_copy.leaf_ptr != (uintptr_t)&g_leaf) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_node_validation");
+        return 17;
+    }
+    puts("CHAIN_STAGE,2,NODE,OK");
+
+    if (!read_exact(fd, self, node_copy.leaf_ptr,
+                    &leaf_copy, sizeof(leaf_copy))) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_leaf_read");
+        return 18;
+    }
+    if (leaf_copy.magic != 0x4C454146u ||
+        leaf_copy.value != 0x13579BDFu) {
+        close(fd);
+        puts("TEST_STATUS,FAIL,stage=chain_leaf_validation");
+        return 19;
+    }
+    puts("CHAIN_STAGE,3,LEAF,OK");
+
     close(fd);
     puts("DRIVER_CLOSE,OK");
     puts("TEST_STATUS,PASS,scope=self_process_only");
