@@ -2023,7 +2023,3 @@ Scope and evidence boundary:
 - Build/run is intended from Termux with Clang and no external library dependency.
 
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
-
-## 33. Separate Android overlay experiment (2026-12-28)
-
-A standalone Termux Overlay Host experiment is documented in [DOCUMENTATION/termux-overlay-host/](DOCUMENTATION/termux-overlay-host/README.md). Its static green-rectangle smoke test passed on-device. The C client source and IPC contract are prepared; the Android-side socket receiver and end-to-end dynamic update remain pending. This experiment is separate from the Free Fire evidence and does not change the parent objective.
