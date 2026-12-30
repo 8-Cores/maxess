@@ -21,3 +21,6 @@ gradle assembleDebug
 ```
 
 Workflow: `.github/workflows/ffth-projection-lab.yml`. It builds on app-branch pushes, relevant pull requests, manual dispatch, and `projection-lab-v*` tags. The APK is uploaded as `projection-lab-debug-apk`.
+
+
+CI note: the first Actions attempt stopped during the Android SDK setup action before Gradle compilation. The workflow now uses the runner-provided Android SDK manager directly and accepts licenses before installing the pinned packages.
