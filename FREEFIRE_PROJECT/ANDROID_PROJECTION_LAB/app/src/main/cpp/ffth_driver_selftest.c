@@ -48,9 +48,9 @@ typedef struct {
     uint32_t reserved;
 } SelfRoot;
 
-static const SelfLeaf g_leaf = {0x4C454146u, 0x13579BDFu};
-static const SelfNode g_node = {(uintptr_t)&g_leaf, 0x4E4F4445u, 0u};
-static const SelfRoot g_root = {(uintptr_t)&g_node, 0x524F4F54u, 0u};
+static SelfLeaf g_leaf;
+static SelfNode g_node;
+static SelfRoot g_root;
 
 static int read_exact(int fd, pid_t pid, uintptr_t address,
                       void *buffer, size_t size) {
@@ -80,6 +80,15 @@ static int read_exact(int fd, pid_t pid, uintptr_t address,
 }
 
 int main(void) {
+    g_leaf.magic = 0x4C454146u;
+    g_leaf.value = 0x13579BDFu;
+    g_node.leaf_ptr = (uintptr_t)&g_leaf;
+    g_node.tag = 0x4E4F4445u;
+    g_node.reserved = 0u;
+    g_root.node_ptr = (uintptr_t)&g_node;
+    g_root.tag = 0x524F4F54u;
+    g_root.reserved = 0u;
+
     static const uint8_t sentinel[16] = {
         0x46, 0x46, 0x54, 0x48, 0x2D, 0x44, 0x52, 0x56,
         0x2D, 0x52, 0x45, 0x41, 0x44, 0x2D, 0x31, 0x00
