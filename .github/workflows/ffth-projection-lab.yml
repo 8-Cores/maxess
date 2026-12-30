@@ -1,4 +1,4 @@
-name: FFTH Projection Lab APK
+name: FFTH Driver Validator APK
 on:
   push:
     branches: [ "feature/ffth-projection-lab-apk" ]
@@ -44,7 +44,7 @@ jobs:
           unzip -l "$APK" | grep -F "lib/arm64-v8a/libffth_driver_selftest.so"
       - uses: actions/upload-artifact@v4
         with:
-          name: projection-lab-debug-apk
+          name: ffth-driver-validator-debug-apk
           path: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
