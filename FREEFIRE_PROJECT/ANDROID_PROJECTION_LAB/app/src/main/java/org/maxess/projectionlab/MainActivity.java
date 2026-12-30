@@ -12,8 +12,6 @@ import android.widget.TextView;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 
 public final class MainActivity extends Activity {
@@ -100,23 +98,15 @@ public final class MainActivity extends Activity {
             }
         }
         if (selectedAbi == null) {
-            return "APP_ERROR,unsupported_abi," + Build.SUPPORTED_ABIS[0];
+            return "APP_ERROR,unsupported_abi";
         }
 
-        File executable = new File(getFilesDir(), "ffth_driver_selftest");
-        try (InputStream in = getAssets().open(
-                selectedAbi + "/ffth_driver_selftest");
-             FileOutputStream out = new FileOutputStream(executable, false)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = in.read(buffer)) != -1) {
-                out.write(buffer, 0, count);
-            }
-            out.flush();
-        }
-
-        if (!executable.setExecutable(true, true) && !executable.canExecute()) {
-            return "APP_ERROR,cannot_mark_helper_executable";
+        File executable = new File(
+            getApplicationInfo().nativeLibraryDir,
+            "libffth_driver_selftest.so"
+        );
+        if (!executable.isFile()) {
+            return "APP_ERROR,helper_missing," + executable.getAbsolutePath();
         }
 
         Process process = new ProcessBuilder(
