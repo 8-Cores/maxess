@@ -5,16 +5,56 @@ plugins {
 android {
     namespace 'org.maxess.projectionlab'
     compileSdk 35
+
     defaultConfig {
         applicationId 'org.maxess.projectionlab'
         minSdk 23
         targetSdk 28
-        versionCode 1
-        versionName '0.1.0'
-        externalNativeBuild { cmake { arguments '-DANDROID_STL=none' } }
+        versionCode 2
+        versionName '0.2.0'
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
+
     externalNativeBuild {
-        cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' }
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
     }
+
+    sourceSets {
+        main.assets.srcDir layout.buildDirectory.dir('generated/driverProbeAssets')
+    }
+}
+
+tasks.register('prepareDriverProbeAssets') {
+    dependsOn 'externalNativeBuildDebug'
+    def generatedAssets = layout.buildDirectory.dir('generated/driverProbeAssets')
+    outputs.dir(generatedAssets)
+
+    doLast {
+        def root = layout.buildDirectory.get().asFile
+        def destination = generatedAssets.get().asFile
+        ['armeabi-v7a', 'arm64-v8a'].each { abi ->
+            def matches = fileTree(root).matching {
+                include '**/ffth_driver_selftest'
+            }.files.findAll { file ->
+                file.absolutePath.contains("/${abi}/") &&
+                !file.absolutePath.contains("/generated/driverProbeAssets/")
+            }
+            if (matches.isEmpty()) {
+                throw new GradleException("Missing native driver self-test for ABI ${abi}")
+            }
+            def abiDir = new File(destination, abi)
+            abiDir.mkdirs()
+            copy {
+                from matches.first()
+                into abiDir
+            }
+        }
+    }
+}
+
+tasks.named('mergeDebugAssets').configure {
+    dependsOn tasks.named('prepareDriverProbeAssets')
 }
