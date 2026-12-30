@@ -8,7 +8,8 @@ Android application that runs a small native C driver self-test through `su`.
 2. Calls `OP_MODULE_BASE` (`0x803`) for `libc.so` in the helper's own process.
 3. Calls `OP_READ_MEM` (`0x801`) to read a fixed 16-byte sentinel from the helper's own address space.
 4. Requires the ioctl return value to equal the exact requested byte count and compares every returned byte.
-5. Reports the address, requested size, return value, and errno for a failed exact read.
+5. Exercises a three-stage root → node → leaf pointer chain in helper-owned memory; every stage is read separately and validated before following the next pointer.
+6. Reports the address, requested size, return value, and errno for a failed exact read.
 
 **Scope:** the helper only reads its own process memory. It does not discover or attach to Free Fire, read another process, inspect replication/player records, or draw an in-game overlay. This isolates and verifies driver transport and exact-read behavior before any separate data-validation work.
 
