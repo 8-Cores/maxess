@@ -7,7 +7,7 @@ Android foreground overlay for the controlled Free Fire TH test environment.
 The APK bundles an ARM64 native reader. It runs through the installed root manager, reads the replicated PlayerNetwork entities and camera frame, then streams fixed-size binary records through the process stdout pipe. There is no JSON, TCP socket, Termux compiler, or external telemetry process.
 
 The reader runs at approximately 30 Hz and re-resolves the target PID, module bases, match context, and camera each frame. The binary protocol is versioned and little-endian:
-- 180-byte frame header (FFTH, version 1).
+- 184-byte frame header (FFTH, version 1).
 - 40-byte entity record: dictionary index, validity flags, root XYZ, current controller height/radius, and center XYZ.
 - Error frames contain the same fixed header with a non-zero status and no entity payload.
 
