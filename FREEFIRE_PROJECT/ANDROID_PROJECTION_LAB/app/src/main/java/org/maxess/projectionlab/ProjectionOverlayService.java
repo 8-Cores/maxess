@@ -191,9 +191,10 @@ public final class ProjectionOverlayService extends Service {
             float bodyHeight = e.getFloat(), radius = e.getFloat();
             float cx = e.getFloat(), cy = e.getFloat(), cz = e.getFloat();
             if ((entityFlags & 4) == 0 || !finite(bodyHeight) || !finite(radius) ||
-                    bodyHeight <= 0f || radius <= 0f) continue;
-            entities.add(makeEntity(dictionaryIndex, x, y, z,
-                    bodyHeight, radius, cx, cy, cz));
+                    bodyHeight <= 0f || radius <= 0f ||
+                    !finite(cx) || !finite(cy) || !finite(cz) ||
+                    Math.abs(cx) > 0.05f || Math.abs(cz) > 0.05f) continue;
+            entities.add(makeEntity(dictionaryIndex, x, y, z, bodyHeight, radius));
         }
         return new Snapshot(status, pid, camera, dictionaryCount, viewDirty,
                 projectionDirty, view, projection, viewport, width, height, entities);
@@ -209,10 +210,12 @@ public final class ProjectionOverlayService extends Service {
     }
 
     private static Entity makeEntity(int index, float x, float y, float z,
-            float height, float radius, float cx, float cy, float cz) {
-        float centerX = x + cx, centerY = y + cy, centerZ = z + cz;
-        float bottom = centerY - height * 0.5f;
-        float top = centerY + height * 0.5f;
+            float height, float radius) {
+        /* Matches Player.GetCharacterControllerTopPosition in this Legacy-CCT mode:
+         * bottom = Player Transform world position; top = root + effective height. */
+        float centerX = x, centerZ = z;
+        float bottom = y;
+        float top = y + height;
         float[][] corners = new float[][] {
             {centerX-radius,bottom,centerZ-radius}, {centerX+radius,bottom,centerZ-radius},
             {centerX+radius,bottom,centerZ+radius}, {centerX-radius,bottom,centerZ+radius},
