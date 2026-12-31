@@ -2254,3 +2254,31 @@ This phase is a static-binary analysis update only; no runtime values or measure
 3. Resolve the first two static Vector3 source references and the third Player virtual call without assuming their meanings.
 
 Static analysis only; no runtime values, live measurements, or metre-scale dimensions are claimed.
+
+
+### 21.35 Phase 21AI — Identify the fourth cached Vector3 as the Player head-node position
+
+**New binary correlation**
+- `Player.GetHeadTF()` is declared in matching dump.cs at RVA `0x0684B330`, Slot 231.
+- Disassembly of `0x0684B330-0x0684B4E8` reaches the instruction at `0x0684B464`: `ldr r4, [r4,#0x4dc]`. It then resolves and invokes the interface method through the loaded object's vtable, and returns the resulting Transform.
+- The matching Player declaration identifies `+0x4DC` as `protected ITransformNode HMLALBOMDAL`.
+- `ITransformNode` declares `Transform get_transform()`.
+- This independently ties `Player+0x4DC` to `GetHeadTF()`: the field is the node used by the Player head-transform accessor. This is no longer merely an inference from neighboring node fields.
+
+**Correlation with GetBoundingBoxList**
+- `GetBoundingBoxList()` loads the same Player field at `0x06867390` and performs the same interface-transform access path.
+- It then calls helper `0x052AB888` with arguments arranged as output Vector3 pointer (`sp+0x10`), Transform pointer, and zero; the returned three floats are appended as the fourth Vector3.
+- The argument shape and placement immediately after `ITransformNode.get_transform()` are consistent with Unity's injected Transform position getter (`Transform.get_position_Injected(out Vector3)`), whose matching metadata RVA is `0x09D81480`.
+- Therefore the fourth cached Vector3 is identified with high confidence as the **world position of the Player head Transform**. The remaining limitation is that helper `0x052AB888` is a linker/dispatch thunk and its final native target has not yet been independently resolved from this static ELF image; retain the high-confidence qualifier rather than claiming direct symbol-level proof of the helper target.
+
+**Important distinction**
+- `Player.GetHeadTF()` is a managed accessor returning a Transform; `GetBoundingBoxList()` obtains a Vector3 from that Transform. These are related but not identical return types.
+- The `GetBoundingBoxList()` fourth point is now semantically identified as the head anchor position. This does not identify the other three points or establish the complete box dimensions.
+
+**Evidence boundary and next work**
+- Confirmed: `Player+0x4DC` is the node consumed by `GetHeadTF()`; the field type is `ITransformNode`; the `GetBoundingBoxList()` fourth path consumes the same field and returns three float components through an out-buffer.
+- High confidence: the fourth Vector3 represents the head Transform world position, based on the call sequence and injected-getter argument shape.
+- Still unresolved: the semantic roles of the first three vectors, exact helper target, and the mapping from the four points to a robust 2D box extent.
+- Next: inspect `GetBoundingBoxList()` first two static vectors and third virtual Player method, then compare the first/third points against `GetHeadTF`, `GetHipTF`, `GetCharacterControllerTopPosition`, and related body-anchor accessors. Do not infer a bottom point until the binary path identifies it.
+
+Static binary/metadata analysis only; no live runtime sampling or measured dimensions are claimed.
