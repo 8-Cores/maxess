@@ -2041,4 +2041,4 @@ The Android projection lab was extended on branch `feature/ffth-projection-lab-a
 
 **Evidence boundary:** the Android receiver and replay sender are implemented as source changes. This does not establish a live game feed. No verified producer inside the controlled `com.dts.freefireth` test build was found in the repository; the producer must explicitly publish coherent schema-1 frames to the loopback endpoint. The app does not read game-process memory.
 
-**Build status:** pending CI for commit containing these changes. Do not treat source edits as a successful APK build until the workflow completes and APK verification passes.
+**Build status:** verified successful by GitHub Actions run [#43](https://github.com/8-Cores/maxess/actions/runs/52882736544), commit `2f926bcc7ff5dcf5c8633267abd658b66881e126`. Gradle build, APK ZIP integrity verification, and artifact upload all succeeded. Artifact ID `18294714143`, size 17,312 bytes, SHA-256 `be9e87d1729269146280e548a26c997327572a1781d46ddce9b9d3f54c1952b3`. This verifies build/package integrity only; it is not an on-device runtime test.
