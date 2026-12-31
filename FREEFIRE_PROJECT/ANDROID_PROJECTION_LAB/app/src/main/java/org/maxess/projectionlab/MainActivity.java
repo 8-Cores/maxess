@@ -40,6 +40,25 @@ public final class MainActivity extends Activity {
         note.setPadding(0, dp(14), 0, dp(20));
         root.addView(note);
 
+        Button live = new Button(this);
+        live.setText("تشغيل استقبال Telemetry الحي");
+        root.addView(live);
+        live.setOnClickListener(v -> {
+            if (!Settings.canDrawOverlays(this)) {
+                Intent p = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(p);
+                Toast.makeText(this, "امنح إذن الظهور فوق التطبيقات ثم أعد المحاولة.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent service = new Intent(this, ProjectionOverlayService.class);
+            service.setAction(ProjectionOverlayService.ACTION_STREAM);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            status.setText("بدأت الخدمة؛ تنتظر اتصالاً محلياً على 127.0.0.1:47621");
+        });
+
         Button load = new Button(this);
         load.setText("اختيار لقطة الإسقاط وتشغيل Overlay");
         root.addView(load);
