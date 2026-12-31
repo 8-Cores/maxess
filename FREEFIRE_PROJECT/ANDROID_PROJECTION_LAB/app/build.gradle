@@ -10,54 +10,7 @@ android {
         applicationId 'org.maxess.projectionlab'
         minSdk 23
         targetSdk 28
-        versionCode 3
-        versionName '0.3.0'
-        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path file('src/main/cpp/CMakeLists.txt')
-            version '3.22.1'
-        }
-    }
-
-    sourceSets {
-        main.jniLibs.srcDir layout.buildDirectory.dir('generated/driverProbeJniLibs')
-    }
-}
-
-tasks.register('prepareDriverProbeJniLibs') {
-    dependsOn 'externalNativeBuildDebug'
-    def generatedLibs = layout.buildDirectory.dir('generated/driverProbeJniLibs')
-    outputs.dir(generatedLibs)
-
-    doLast {
-        def root = layout.buildDirectory.get().asFile
-        def destination = generatedLibs.get().asFile
-        ['armeabi-v7a', 'arm64-v8a'].each { abi ->
-            def matches = fileTree(root).matching {
-                include '**/ffth_driver_selftest'
-            }.files.findAll { file ->
-                file.absolutePath.contains("/${abi}/") &&
-                !file.absolutePath.contains("/generated/driverProbeJniLibs/")
-            }
-            if (matches.isEmpty()) {
-                throw new GradleException("Missing native driver self-test for ABI ${abi}")
-            }
-            def abiDir = new File(destination, abi)
-            abiDir.mkdirs()
-            copy {
-                from matches.first()
-                into abiDir
-                rename { 'libffth_driver_selftest.so' }
-            }
-        }
-    }
-}
-
-tasks.configureEach { task ->
-    if (task.name == 'mergeDebugJniLibFolders') {
-        task.dependsOn tasks.named('prepareDriverProbeJniLibs')
+        versionCode 4
+        versionName '0.4.0'
     }
 }
