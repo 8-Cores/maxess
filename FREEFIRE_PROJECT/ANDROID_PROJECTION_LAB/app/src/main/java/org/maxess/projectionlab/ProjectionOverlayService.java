@@ -152,7 +152,7 @@ public final class ProjectionOverlayService extends Service {
                             String state = "LIVE BOX TEST  PID " + sample.optInt("pid") +
                                     "  BOXES " + liveFrame.entities.size() +
                                     "  DICT " + sample.optInt("dictionary_count") +
-                                    "\\nBOUNDS: PROVISIONAL TEST DIMENSIONS" +
+                                    "\nBOUNDS: PROVISIONAL TEST DIMENSIONS" +
                                     "  VIEW DIRTY " + dirty + "  PROJ DIRTY " + pDirty;
                             postLiveFrame(liveFrame, state);
                         } catch (Exception parseError) {
