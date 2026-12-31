@@ -104,6 +104,8 @@ typedef struct {
 #define FRAME_DRIVER_FAILED 2u
 #define FRAME_CONTEXT_FAILED 3u
 #define FRAME_CAMERA_INVALID 4u
+#define FRAME_GAME_PAUSED 5u
+#define FRAME_INTERVAL_NS 33333333ull
 #define MAX_WIRE_ENTITIES 128u
 #define FLAG_BOUNDS_VALID 4u
 
@@ -384,6 +386,53 @@ static int get_candidate_xyz(uint32_t player, float xyz[3],
     return 1;
 }
 
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+/* Start-to-start pacing: acquisition + parsing are included in the 30 Hz budget. */
+static void pace_30fps(uint64_t *deadline_ns) {
+    uint64_t now = monotonic_ns();
+    if (!now) return;
+    if (*deadline_ns == 0 || now > *deadline_ns + FRAME_INTERVAL_NS)
+        *deadline_ns = now;
+    *deadline_ns += FRAME_INTERVAL_NS;
+    struct timespec deadline = {
+        .tv_sec = (time_t)(*deadline_ns / 1000000000ull),
+        .tv_nsec = (long)(*deadline_ns % 1000000000ull)
+    };
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, NULL) == EINTR) {}
+}
+
+/* Query Android's resumed/focused activity at 2 Hz; unknown output fails open. */
+static int game_is_resumed(void) {
+    static uint64_t last_check_ns = 0;
+    static int cached_resumed = 1;
+    uint64_t now = monotonic_ns();
+    if (!now || (last_check_ns && now - last_check_ns < 500000000ull))
+        return cached_resumed;
+
+    FILE *fp = popen("dumpsys activity activities 2>/dev/null", "r");
+    if (!fp) return cached_resumed;
+    char line[1024];
+    int state_line_seen = 0, game_found = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (strstr(line, "mResumedActivity") ||
+            strstr(line, "topResumedActivity") ||
+            strstr(line, "mFocusedActivity")) {
+            state_line_seen = 1;
+            if (strstr(line, "com.dts.freefireth")) game_found = 1;
+        }
+    }
+    int command_ok = (pclose(fp) == 0);
+    if (command_ok && state_line_seen) cached_resumed = game_found;
+    last_check_ns = now;
+    return cached_resumed;
+}
+
+/* Accept normal camera transforms with modest scale/skew; reject only degenerate bases. */
 static int view_matrix_sane(const float m[16]) {
     float x[3]={m[0],m[1],m[2]};
     float y[3]={m[4],m[5],m[6]};
@@ -391,25 +440,29 @@ static int view_matrix_sane(const float m[16]) {
     float xx=x[0]*x[0]+x[1]*x[1]+x[2]*x[2];
     float yy=y[0]*y[0]+y[1]*y[1]+y[2]*y[2];
     float zz=z[0]*z[0]+z[1]*z[1]+z[2]*z[2];
-    float xy=x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
-    float xz=x[0]*z[0]+x[1]*z[1]+x[2]*z[2];
-    float yz=y[0]*z[0]+y[1]*z[1]+y[2]*z[2];
     float det=x[0]*(y[1]*z[2]-y[2]*z[1])-
-              y[0]*(x[1]*z[2]-x[2]*z[1])+
+              y[0]*(x[1]*z[2]-x[2]*z[2])+
               z[0]*(x[1]*y[2]-x[2]*y[1]);
     return isfinite(det) &&
-        fabsf(xx-1.0f)<0.15f && fabsf(yy-1.0f)<0.15f &&
-        fabsf(zz-1.0f)<0.15f && fabsf(xy)<0.10f &&
-        fabsf(xz)<0.10f && fabsf(yz)<0.10f &&
-        fabsf(fabsf(det)-1.0f)<0.20f;
+        xx>0.0625f && xx<16.0f &&
+        yy>0.0625f && yy<16.0f &&
+        zz>0.0625f && zz<16.0f &&
+        fabsf(det)>0.05f && fabsf(det)<64.0f;
 }
 
 int main(void) {
+    uint64_t next_frame_deadline_ns = 0;
     for (;;) {
+        pace_30fps(&next_frame_deadline_ns);
         target_pid = find_pid();
         if (target_pid <= 0) {
             emit_status(FRAME_TARGET_MISSING);
             usleep(250000);
+            continue;
+        }
+
+        if (!game_is_resumed()) {
+            emit_status(FRAME_GAME_PAUSED);
             continue;
         }
 
@@ -433,20 +486,6 @@ int main(void) {
         if (!ok) {
             emit_status(FRAME_CONTEXT_FAILED);
             close(fd); fd = -1;
-            usleep(33333);
-            continue;
-        }
-
-        int finite = 1;
-        for (int i=0; i<16; ++i)
-            if (!isfinite(view[i]) || !isfinite(proj[i])) finite = 0;
-        for (int i=0; i<4; ++i)
-            if (!isfinite(rect[i])) finite = 0;
-        if (!finite || width==0 || height==0 ||
-            rect[2]<=0.0f || rect[3]<=0.0f) {
-            emit_status(FRAME_CAMERA_INVALID);
-            close(fd); fd = -1;
-            usleep(33333);
             continue;
         }
 
@@ -482,7 +521,6 @@ int main(void) {
                             &width, &height, &vd, &pd)) {
             emit_status(FRAME_CAMERA_INVALID);
             close(fd); fd=-1;
-            usleep(33333);
             continue;
         }
         int camera_finite=1;
@@ -494,7 +532,6 @@ int main(void) {
             rect[2]<=0.0f || rect[3]<=0.0f || !view_matrix_sane(view)) {
             emit_status(FRAME_CAMERA_INVALID);
             close(fd); fd=-1;
-            usleep(33333);
             continue;
         }
 
@@ -521,7 +558,6 @@ int main(void) {
         }
         fflush(stdout);
         close(fd); fd=-1;
-        usleep(33333); /* ~30 Hz acquisition cadence */
     }
     return 0;
 }
