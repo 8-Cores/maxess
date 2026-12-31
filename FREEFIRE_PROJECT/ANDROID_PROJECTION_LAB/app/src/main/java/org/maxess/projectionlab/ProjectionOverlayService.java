@@ -260,7 +260,7 @@ public final class ProjectionOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentTitle("Projection Overlay")
-                .setContentText("Binary ARM64 live bounds reader")
+                .setContentText("Binary live bounds reader (30 FPS)")
                 .setOngoing(true).build();
     }
     private void ensureOverlay() {
@@ -407,6 +407,7 @@ public final class ProjectionOverlayService extends Service {
                 case 2:return "DRIVER_OPEN_FAILED";
                 case 3:return "CONTEXT_READ_FAILED";
                 case 4:return "INVALID_CAMERA_FRAME";
+                case 5:return "GAME PAUSED";
                 default:return "READER_STATUS_"+status;
             }
         }
