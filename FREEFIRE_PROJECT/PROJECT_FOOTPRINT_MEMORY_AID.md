@@ -3169,3 +3169,48 @@ su -c "$BIN"
 - No on-device runtime confirmation is claimed. CI compilation/package verification remains pending.
 
 - UI status detail: the service prefixes native status text with `ROOT READER: `; the pause visibility condition therefore matches the `GAME PAUSED` suffix. A resumed live frame explicitly restores `View.VISIBLE`.
+
+
+## Phase 21BK — Deep audit: capture latency and moving-entity bounds remain unresolved (2027-01-01)
+
+**Scope**
+- Audited the current native reader, Java overlay service, camera report, and later Transform/controller evidence.
+- Native reader blob: `8d3c2d3d42896a62df555a056d90b00a52c99836`.
+- Java service blob: `03dcf75de31c693146c38c7558c314b6fe41067b`.
+- Detailed audit: `DOCUMENTATION/reports/TH_PROJECTION_LAG_AND_ENTITY_ALIGNMENT_AUDIT_2027-01-01.md`.
+- No runtime drawing formula or source behavior was changed in this audit.
+
+**Primary accuracy blocker — Candidate-A XYZ is still not a closed semantic fact**
+- Current `get_candidate_xyz()` copies record +0/+4/+8 into XYZ and accepts parent index -1 after pointer-chain revalidation.
+- Parent=-1 and a stable pointer chain establish a root-parent observation and readable record; they do not prove that those three fields are Unity world position.
+- Later evidence supersedes the earlier high-confidence shorthand: §23.7 records a TMatrix/record-offset contradiction; §24.7 only establishes stable identical snapshots; subsequent moving/stationary attempts did not produce a valid controlled same-entity movement correlation.
+- Therefore the current renderer still consumes a position candidate as world XYZ without sufficient current proof. This is the strongest explanation for boxes not following moving entities accurately. Do not promote it to confirmed position until a same-entity movement test or an independently validated Unity world-position anchor agrees.
+
+**Bounds geometry blocker**
+- Java `makeEntity()` uses bottom=root, top=root+height, and a world-axis-aligned X/Z square ±radius.
+- It discards center-Y even though the reader transmits it. The native CharacterController center is relative to the CharacterController component Transform; equivalence with Player +0x38 has not been established because Component.get_transform remains unresolved.
+- Controller orientation/upDirection is not integrated; PhysicalCCT is skipped.
+- The native Player top-anchor method proves the Legacy top point, not the lower capsule endpoint. Thus bottom=root remains provisional.
+- Player.GetBoundingBoxList() cache at Player +0xB70 is known from native analysis to hold two anchors when populated: index 0 controller-top and index 1 head world position. Runtime cache population/freshness is not yet checked. This is the highest-value next source to compare against raw Transform record data.
+- Investigate native `Collider.bounds` as a candidate world-space AABB: Unity defines it as a world-space collider bounding volume and CharacterController inherits Collider. Do not assume its native getter/cache offset before disassembly and runtime validation.
+
+**Primary speed blocker — nominal 30 Hz is not measured 30 Hz**
+- Each loop repeats PID discovery via `ps`, opens/closes the driver, resolves both module bases, resolves the match/dictionary, scans the full entries array, resolves class strings byte-by-byte (one ioctl per character), and rereads flags/Transform/controller pointers.
+- The 30 Hz absolute deadline is only a pacing target; any iteration longer than 33.33 ms necessarily runs below 30 Hz.
+- Java status appends literal `~30 FPS`; it does not calculate capture or draw frequency.
+- Camera matrices are sampled after sequential entity sampling, so a slow entity pass increases camera/entity temporal skew.
+- Java posts every frame through Handler and invalidates the View. There is no latest-only mailbox/backpressure; a delayed UI thread can process stale queued snapshots.
+- Exact achieved FPS and per-stage timings are not yet measured. Do not state a numeric actual FPS.
+
+**Projection assessment**
+- The Java multiplication order/layout is consistent with Unity's documented column-major Matrix4x4 convention, and its Y inversion is consistent with Unity's bottom-left screen origin versus Android Canvas top-left.
+- This supports the basic projection math but does not close the exact native-slot/CPU-projection equivalence or pixel-rectangle alignment.
+- `projectBounds()` rejects the whole entity if any corner has clip-W <= 0 and does not clip edges against the near plane; this is a secondary edge case, not the leading cause of global misalignment.
+
+**Next bounded work**
+1. Add one read-only diagnostic for every PlayerNetwork: identity flags; Player +0xB70 cached list pointer/size/two Vector3 anchors; head node +0x4DC; hip node +0x4E0; Legacy CCT mode/wrapper/native pointer; full Transform 0x30 record and parent; camera matrices. Keep all raw fields unlabeled until correlated.
+2. Resolve Component.get_transform and compare the CharacterController component Transform against Player +0x38. Then inspect the native Collider.bounds getter.
+3. Add actual native capture timing, per-stage p50/p95, ioctl counts, and UI draw Hz. Optimize by caching stable PID/module/context, refreshing dictionary membership less often, bulk-reading the entries array, block-reading/caching class names, and using a latest-frame mailbox.
+4. Calibrate one proven world anchor against the game's WorldToScreenPoint result before changing box extents.
+
+**Decision:** do not increase the target frame rate or adjust arbitrary radius/height offsets. First close the world-position and component-origin evidence gaps, while measuring the actual acquisition/render pipeline.
