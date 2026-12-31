@@ -2632,3 +2632,43 @@ Static metadata and native-disassembly analysis only. No runtime addresses or ge
 - The four values returned by `GetBoundingBoxList()` still do not establish AABB corners, min/max, or a complete bounds convention.
 
 Static evidence only. No runtime static-storage contents or geometric extents are claimed.
+
+
+### 21.45 Phase 21AS — Correct the ELF VA-to-file mapping and resolve both leading vectors as Vector3.zeroVector (2026-12-31)
+
+**Critical address-mapping correction**
+- Rechecked the ELF program headers. The writable PT_LOAD containing .data starts at VA 0x0A221950 and file offset 0x0A219950; therefore the correct VA-to-file mapping for this segment is file_offset = VA - 0x8000.
+- Earlier phases incorrectly applied a -0x2000 delta to addresses in this segment. That shifted the metadata-usage cell by 0x6000 and produced the wrong token. The earlier mapping of this Player method's TypeInfo token to 0x2002AC99 / TypeDefIndex 27754 is withdrawn.
+- The .data.rel.ro segment containing the registration candidate is a different PT_LOAD and correctly uses its own -0x4000 VA-to-file delta. Do not apply one segment's mapping to another.
+
+**Correct TypeInfo cell and managed type**
+- The GOT slot used by both leading-vector paths is VA 0x0A14D880 (file offset 0x0A149880 in the .data.rel.ro segment). Its R_ARM_RELATIVE addend points to metadata-usage cell VA 0x0A3F3CD4.
+- Applying the correct .data mapping gives file offset 0x0A3EBCD4. The first word there is 0x200237EF, not 0x2002AC99.
+- For metadata v31, this is TypeInfo usage with decoded types[] index 0x11BF7.
+- The v31 metadata-registration candidate's types array maps this index to an Il2CppType* at VA 0x0A4A486C. Its data word is 0xA5EF, identifying TypeDefIndex 42479; its type bits identify a value type.
+- dump.cs TypeDefIndex 42479 is UnityEngine.Vector3, not the closure class previously reported. This directly resolves the TypeInfo target for the two leading vector loads.
+
+**Both vector loads resolve to the same static field**
+- The first metadata/class-init sequence at 0x06867164–0x06867194 and the second at 0x06867258–0x06867288 each compute the same GOT address, 0x0A14D880.
+- Both then dereference the same resolved TypeInfo class and load [Il2CppClass + 0x5C], consistent with the StaticClass = 0x5C interpretation independently recorded in examples.txt.
+- Both read the first 12 bytes from that class's static-field storage. The UnityEngine.Vector3 declaration lists private static readonly Vector3 zeroVector at static offset 0x0, followed by oneVector at 0x0C, upVector at 0x18, and the remaining direction vectors.
+- The Vector3 type-definition-size entry points to a size record whose static-field storage size is 0x78, consistent with the ten 12-byte static Vector3 fields listed in the dump.
+- Therefore both leading list elements read the same source: UnityEngine.Vector3.zeroVector. No distinct MethodRef source is used by either of these two paths. Since the two paths use the same resolved class and same static-field offset, they append the same stored Vector3 value (barring an intervening mutation of the static storage, for which no write is present in this method).
+
+**Correction to the earlier MethodRef attribution**
+- The token 0xC0040739 does exist elsewhere in the image, but its correct .data cell VA is 0x0A44B388 (file offset 0x0A443388), not the previously attributed VA 0x0A445388.
+- The MethodSpec mapping previously derived from that token may remain a valid mapping of that separate metadata usage, but the token is not loaded by either leading-vector path in Player.GetBoundingBoxList().
+- Phase 21AO/21AP's statement that vector 2 comes from that MethodRef is withdrawn. Phase 21AQ's TypeInfo → TypeDefIndex 27754 association for vector 1 is also withdrawn. Phase 21AR's cell/token mapping and its resulting closure-class mismatch are superseded by this corrected PT_LOAD mapping.
+
+**Current four-element interpretation**
+1. UnityEngine.Vector3.zeroVector (same static source as element 2).
+2. UnityEngine.Vector3.zeroVector (duplicate read of the same source).
+3. Player.GetCharacterControllerTopPosition() (virtual Slot 238, RVA 0x0684BE0C).
+4. Head Transform position, through Player +0x4DC / GetHeadTF() (Slot 231, RVA 0x0684B330).
+
+**Geometric conclusion**
+- The first two elements are not two independent bounds anchors; they are duplicate reads of the same Vector3 static field.
+- The list therefore does not supply four independent geometric corners or min/max endpoints. The only two player-dependent spatial values in the native append sequence are the controller-top result and the Head Transform position.
+- The method name GetBoundingBoxList() is insufficient evidence of a complete AABB. Any box convention must be established by the caller or by another bounds source; do not synthesize missing extents from this four-element list.
+
+Static binary/metadata evidence only. The actual runtime bytes of zeroVector, the caller's geometric interpretation, and final box extents have not been runtime-validated.
