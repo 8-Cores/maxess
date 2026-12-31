@@ -31,11 +31,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools'
+          packages: 'platform-tools ndk;27.2.12479018'
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Syntax-check Termux live reader source
-        run: clang -std=c11 -O2 -Wall -Wextra -Wpedantic -fsyntax-only FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c
       - name: Build debug APK
         working-directory: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB
         run: gradle --no-daemon assembleDebug
@@ -45,6 +43,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           unzip -t "$APK"
+          unzip -l "$APK" | grep -q "assets/th_live_reader_jsonl_probe"
       - uses: actions/upload-artifact@v4
         with:
           name: ffth-2d-box-renderer-lab-debug-apk
