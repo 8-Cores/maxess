@@ -106,3 +106,5 @@ The C reader correction commit `d19ce4abfe4548674cb62bf0c0343d37455f1e6e` passed
 - Transform rotation candidate fields are not used.
 - This is a controller-derived projected envelope, not a skinned-mesh silhouette.
 - The matrix basis filter improves structural coherence but does not refresh the native View cache or guarantee atomicity with the game's render frame.
+
+- UI status detail: the service prefixes native status text with `ROOT READER: `; the pause visibility condition therefore matches the `GAME PAUSED` suffix. A resumed live frame explicitly restores `View.VISIBLE`.
