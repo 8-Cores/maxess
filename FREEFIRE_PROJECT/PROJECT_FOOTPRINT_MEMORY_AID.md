@@ -3076,3 +3076,14 @@ su -c "$BIN"
 - Do not combine parameters across postures or hardcode either set as universal. A synthesized envelope must sample current local dimensions/state, or establish a reliable posture classifier and map it to validated parameter sets.
 - `get_upDirection_Injected` remains unresolved/not cached in the available sample. World-up alignment is still an assumption to validate before final 3D corner construction.
 - No engine calls, writes, hooks, or patches were performed. No final 2D box dimensions are claimed.
+
+
+## Phase 21BG — Bounded local controller dimensions sampling
+
+- Added `TEST_BLOCKS/local_controller_dimensions_sampler.c`.
+- Read-only, local-player-only sampler; takes 30 samples at 250 ms intervals (about 7.5 seconds).
+- Re-resolves the match replication dictionary and local PlayerNetwork for every sample rather than assuming the player pointer remains stable.
+- Reads the statically established legacy CharacterController native fields: height `+0x64`, radius `+0x68`, center XYZ `+0x6C/+0x70/+0x74`.
+- Reports `UsePhysicalCharacterController` and Player height-override state separately. It does not label posture or infer dimensions for the PhysicalCCT path.
+- No Unity method calls, memory writes, hooks, or patches. This test validates temporal stability and captures naturally changing dimensions; it does not itself validate the synthesized 2D box.
+- Test file commit: `2453ab9cbf35e0d90985e27c59e8dcb78a5b9bb3`.
