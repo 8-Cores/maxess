@@ -58,6 +58,26 @@ public final class MainActivity extends Activity {
             startActivityForResult(picker, REQUEST_SNAPSHOT);
         });
 
+
+        Button live = new Button(this);
+        live.setText("تشغيل القارئ الحي (Root + Termux)");
+        root.addView(live);
+        live.setOnClickListener(v -> {
+            if (!Settings.canDrawOverlays(this)) {
+                Intent p = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(p);
+                Toast.makeText(this, "امنح إذن الظهور فوق التطبيقات ثم اضغط الزر مجدداً.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent service = new Intent(this, ProjectionOverlayService.class);
+            service.setAction(ProjectionOverlayService.ACTION_START_LIVE);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            status.setText("طُلب تشغيل القارئ المحلي بصلاحيات root.");
+        });
+
         Button stop = new Button(this);
         stop.setText("إيقاف Overlay");
         root.addView(stop);
