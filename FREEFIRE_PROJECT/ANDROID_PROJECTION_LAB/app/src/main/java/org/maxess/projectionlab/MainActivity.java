@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("عارض Android حقيقي فوق التطبيقات. اختر لقطة JSON تحتوي على مصفوفتي View وProjection والـViewport وأبعاد الشاشة وزوايا حدود ثلاثية الأبعاد. يحسب العارض الإسقاط من هذه القيم، ولا يعتمد على مستطيلات شاشة ثابتة.");
+        note.setText("عارض Android تجريبي. يدعم لقطة JSON دون اتصال، أو قارئ Termux محلياً بصلاحيات root. وضع القارئ الحي يعرض حالة القراءة فقط؛ إحداثيات الكيانات الحالية غير مركبة ولا تُرسم كصناديق.");
         note.setTextColor(0xFFB6C2D2);
         note.setTextSize(14);
         note.setPadding(0, dp(14), 0, dp(20));
