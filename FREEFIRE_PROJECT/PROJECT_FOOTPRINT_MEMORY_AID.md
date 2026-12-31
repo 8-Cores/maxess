@@ -2312,3 +2312,32 @@ Static binary/metadata analysis only; no live runtime sampling or measured dimen
 - Compare the first two points with known Player root/hip/feet accessors only after the static source owners are resolved.
 
 Static binary/metadata analysis only; no live sampling or physical dimensions are claimed.
+
+
+### 21.37 Phase 21AK — Re-evaluate the two early GOT indirections in GetBoundingBoxList
+
+**Binary identity and method window**
+- Re-analysis used the exact local ELF32 ARM image whose Build ID is `6cc3f7107c35930334b4337ea37bb0760d1dfb37`.
+- `GetBoundingBoxList()` remains at RVA `0x06867050`.
+- The relevant instruction window is `0x06867114-0x06867138`, followed by the separate static-vector load at `0x06867178-0x06867198`.
+
+**Corrected pointer-chain interpretation**
+- At `0x06867114`, the literal at `0x06867490` supplies index `0x038E7C48`; the PC-relative indexed load resolves to GOT slot `0x0A14ED68`.
+- At `0x06867118`, the instruction loads the GOT slot address; at `0x0686711C`, it loads the slot's relocated pointer and passes that pointer to helper `0x052AA998`.
+- At `0x06867128`, the literal at `0x06867494` supplies index `0x038E7C28`; the indexed load resolves to GOT slot `0x0A14ED5C`.
+- At `0x06867130`, the code loads the relocated pointer from that slot into `r1`, then passes it to helper `0x052B03BC` at `0x06867138`.
+- Both GOT entries have `R_ARM_RELATIVE` relocations. Their on-disk addends are `0x0A3DDA88` (slot `0x0A14ED68`) and `0x0A4299BC` (slot `0x0A14ED5C`).
+- The memory at `0x0A3DDA88` and `0x0A4299BC` contains sequences of odd, tagged-looking 32-bit values (for example `0x2000E403...` and `0xC0038C5B...`), not ordinary IEEE-754 Vector3 components.
+
+**What this establishes — and what it does not**
+- These two GOT indirections are inputs to helper calls in the list/cache initialization path. The current disassembly does **not** establish that either address directly identifies one of the first two Vector3 values.
+- Therefore, any earlier shorthand that treated these GOT targets as direct Vector3 storage should be considered withdrawn. The first two vector semantics remain unresolved.
+- The actual static Vector3 load visible at `0x06867178-0x06867198` is a distinct path: it loads another GOT-derived object, dereferences it, then reads a pointer at object offset `+0x5C` and three 32-bit words from that resulting object. Its owner and encoding still require resolution.
+- Do not decode the odd/tagged-looking sequences as pointers or floats without identifying the helper/representation that consumes them.
+
+**Next binary targets**
+- Resolve helper `0x052AA998` and `0x052B03BC` call semantics, including the exact data structures represented by their pointer arguments.
+- Trace the separate `0x06867178` static-vector source through its GOT relocation and owner object.
+- Keep vector 1 and vector 2 semantically unknown until their data-producing path is proven.
+
+Static binary analysis only; no runtime values, world-coordinate interpretation, or physical dimensions are claimed.
