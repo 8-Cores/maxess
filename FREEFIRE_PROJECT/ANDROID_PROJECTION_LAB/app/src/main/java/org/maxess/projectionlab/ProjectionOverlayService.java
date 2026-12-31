@@ -12,8 +12,6 @@ import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.IBinder;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -22,29 +20,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.io.ByteArrayOutputStream;
-import java.io.BufferedInputStream;
-import java.io.InputStream;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 
 public final class ProjectionOverlayService extends Service {
     public static final String ACTION_START = "org.maxess.projectionlab.action.START_OVERLAY";
     public static final String ACTION_STOP = "org.maxess.projectionlab.action.STOP_OVERLAY";
-    public static final String ACTION_STREAM = "org.maxess.projectionlab.action.START_LOCAL_STREAM";
-    public static final int STREAM_PORT = 47621;
-    private static final int MAX_LINE_BYTES = 2 * 1024 * 1024;
     public static final String EXTRA_SNAPSHOT = "snapshot_json";
     private static final String CHANNEL = "projection_overlay";
     private WindowManager wm;
     private ProjectionView overlay;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private volatile ServerSocket streamServer;
-    private volatile Socket streamClient;
-    private volatile Thread streamThread;
-    private volatile boolean stopping;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -58,14 +41,12 @@ public final class ProjectionOverlayService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            stopping = true;
-            stopStream();
             removeOverlay();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent == null || (!ACTION_START.equals(intent.getAction()) && !ACTION_STREAM.equals(intent.getAction()))) {
+        if (intent == null || !ACTION_START.equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -75,18 +56,13 @@ public final class ProjectionOverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        ensureOverlay();
-        if (ACTION_STREAM.equals(intent.getAction())) {
-            stopping = false;
-            overlay.setStreamState("Starting loopback listener :" + STREAM_PORT);
-            startStream();
-        } else {
-            try {
-                Snapshot snapshot = Snapshot.parse(intent.getStringExtra(EXTRA_SNAPSHOT));
-                overlay.setSnapshot(snapshot);
-            } catch (Exception e) {
-                overlay.setError(e.getMessage());
-            }
+        try {
+            Snapshot snapshot = Snapshot.parse(intent.getStringExtra(EXTRA_SNAPSHOT));
+            ensureOverlay();
+            overlay.setSnapshot(snapshot);
+        } catch (Exception e) {
+            ensureOverlay();
+            overlay.setError(e.getMessage());
         }
         return START_NOT_STICKY;
     }
@@ -96,7 +72,7 @@ public final class ProjectionOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentTitle("Projection Overlay")
-                .setContentText("Local telemetry stream / matrix renderer")
+                .setContentText("Matrix-driven replay renderer")
                 .setOngoing(true).build();
     }
 
@@ -117,76 +93,6 @@ public final class ProjectionOverlayService extends Service {
         wm.addView(overlay, p);
     }
 
-    private void startStream() {
-        if (streamThread != null && streamThread.isAlive()) return;
-        streamThread = new Thread(() -> {
-            try (ServerSocket server = new ServerSocket(STREAM_PORT, 1, InetAddress.getLoopbackAddress())) {
-                streamServer = server;
-                postStreamState("Listening on 127.0.0.1:" + STREAM_PORT);
-                while (!server.isClosed() && !stopping) {
-                    try (Socket client = server.accept()) {
-                        streamClient = client;
-                        client.setTcpNoDelay(true);
-                        postStreamState("Connected: " + client.getInetAddress().getHostAddress());
-                        InputStream input = new BufferedInputStream(client.getInputStream());
-                        while (!client.isClosed() && !stopping) {
-                            String line = readBoundedLine(input);
-                            if (line == null) break;
-                            if (line.isEmpty()) continue;
-                            try {
-                                Snapshot snapshot = Snapshot.parse(line);
-                                mainHandler.post(() -> { if (overlay != null) overlay.setSnapshot(snapshot); });
-                            } catch (Exception badFrame) {
-                                postStreamState("Rejected frame: " + safeMessage(badFrame));
-                            }
-                        }
-                        streamClient = null;
-                        if (!stopping) postStreamState("Sender disconnected; waiting for reconnect");
-                    }
-                }
-            } catch (Exception e) {
-                if (!stopping) postStreamState("Stream stopped: " + safeMessage(e));
-            } finally {
-                streamServer = null;
-                streamClient = null;
-                streamThread = null;
-            }
-        }, "ffth-local-telemetry");
-        streamThread.setDaemon(true);
-        streamThread.start();
-    }
-
-    private void postStreamState(String message) {
-        mainHandler.post(() -> { if (overlay != null) overlay.setStreamState(message); });
-    }
-
-    private static String safeMessage(Exception e) {
-        String message = e.getMessage();
-        return message == null ? e.getClass().getSimpleName() : message;
-    }
-
-    private static String readBoundedLine(InputStream in) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int value;
-        while ((value = in.read()) != -1) {
-            if (value == '\n') break;
-            if (value != '\r') {
-                if (out.size() >= MAX_LINE_BYTES) throw new IllegalArgumentException("frame exceeds 2 MiB");
-                out.write(value);
-            }
-        }
-        if (value == -1 && out.size() == 0) return null;
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    private void stopStream() {
-        try { if (streamClient != null) streamClient.close(); } catch (Exception ignored) {}
-        try { if (streamServer != null) streamServer.close(); } catch (Exception ignored) {}
-        if (streamThread != null) streamThread.interrupt();
-        streamClient = null;
-        streamServer = null;
-    }
-
     private void removeOverlay() {
         if (overlay != null) {
             try { wm.removeView(overlay); } catch (Exception ignored) {}
@@ -195,8 +101,6 @@ public final class ProjectionOverlayService extends Service {
     }
 
     @Override public void onDestroy() {
-        stopping = true;
-        stopStream();
         removeOverlay();
         super.onDestroy();
     }
@@ -207,15 +111,13 @@ public final class ProjectionOverlayService extends Service {
         private final RectF rect = new RectF();
         private Snapshot snapshot;
         private String error;
-        private String streamState = "Offline replay input";
 
         ProjectionView() {
             super(ProjectionOverlayService.this);
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
         }
-        void setSnapshot(Snapshot s) { snapshot = s; error = null; streamState = "LIVE LOCAL STREAM"; postInvalidate(); }
+        void setSnapshot(Snapshot s) { snapshot = s; error = null; postInvalidate(); }
         void setError(String e) { error = e == null ? "invalid snapshot" : e; postInvalidate(); }
-        void setStreamState(String state) { streamState = state; postInvalidate(); }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -224,7 +126,7 @@ public final class ProjectionOverlayService extends Service {
                 return;
             }
             if (snapshot == null) {
-                status(canvas, streamState, Color.YELLOW);
+                status(canvas, "WAITING FOR SNAPSHOT", Color.YELLOW);
                 return;
             }
             canvas.save();
@@ -251,7 +153,7 @@ public final class ProjectionOverlayService extends Service {
                 count++;
             }
             canvas.restore();
-            status(canvas, streamState + " | boxes " + count + "/" +
+            status(canvas, "MATRIX SNAPSHOT | boxes " + count + "/" +
                     snapshot.entities.size(), 0xFFBDE8CE);
         }
 
