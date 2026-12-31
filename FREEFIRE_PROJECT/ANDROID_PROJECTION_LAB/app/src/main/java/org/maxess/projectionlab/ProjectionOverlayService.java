@@ -137,7 +137,7 @@ public final class ProjectionOverlayService extends Service {
                             JSONArray viewport = sample.getJSONArray("viewport");
                             JSONArray display = sample.getJSONArray("display");
                             JSONArray entities = sample.getJSONArray("entities");
-                            if (!"UNCOMPOSED_CANDIDATE_A".equals(
+                            if (!"WORLD_POSITION_ROOT".equals(
                                     sample.optString("xyz_semantics", ""))) {
                                 postLiveStatus("ROOT READER: UNKNOWN XYZ SEMANTICS");
                                 continue;
