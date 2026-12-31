@@ -2708,3 +2708,34 @@ Static executable-section cross-reference scan only; indirect dispatch and runti
 - Do not infer the consumer's behavior from the method name or from the two proxy tail branches. No caller lifecycle has yet been proven.
 
 Static ARM32 disassembly and dump.cs field declaration only. External list resets, runtime call frequency, and consumer behavior remain unverified.
+
+
+### 21.48 Phase 21AV — Correct List.Add versus List.set_Item and resolve the final list cardinality (2026-12-31)
+
+**Correction to Phase 21AU**
+- Phase 21AU misclassified the two calls at Player.GetBoundingBoxList() RVAs 0x0686738C and 0x06867468 as List.Add operations. That interpretation was incorrect and is superseded here.
+- The thunk called at 0x06867468 is RVA 0x052B5BBC; its resolved implementation is 0x093AAAA4. The implementation validates the supplied index against List<T>._size at list offset +0x0C, writes the Vector3 into the backing array at List<T>._items + index*12, and increments List<T>._version at +0x10. It does not increment _size. This is List<Vector3>.set_Item(index, value), not Add.
+- The two earlier paths at 0x068671A4–0x06867204 and 0x06867298–0x06867244 are the initialization Add paths: they increment List<T>._size at +0x0C and write the two initial Vector3 values at the current count. The slow-capacity path is handled by the associated generic helper.
+  
+**Actual final data flow**
+- Player +0xB70 caches the List<Vector3>.
+- When the list is first created, the method inserts two placeholder values, both sourced from UnityEngine.Vector3.zeroVector. This establishes list size 2.
+- The method then obtains GetCharacterControllerTopPosition() through Player virtual Slot 238 and writes that value to list index 0 using set_Item.
+- It obtains the Head Transform position through Player +0x4DC / GetHeadTF() Slot 231 and writes that value to list index 1 using set_Item.
+- On later calls, the non-null-list branch skips the two placeholder Add paths, then updates indices 0 and 1 with the current controller-top and head positions.
+- Therefore the final list after a successful call contains exactly two player-dependent Vector3 values in this order:
+  1. GetCharacterControllerTopPosition()
+  2. Head Transform world position
+- The two zeroVector reads are initialization placeholders only; they are overwritten before the method returns. They are not final list elements.
+- The final list size remains 2 across repeated calls. The two set_Item calls increment the list version but do not grow its size. Phase 21AU's claim that the list grows by two on each later call is withdrawn.
+
+**Geometric boundary**
+- The method provides two world-space anchor positions, not four corners and not an AABB min/max pair.
+- The controller-top accessor has state-dependent logic; the head point is the Head Transform position. Their relative geometry may help establish a vertical span, but no bottom point, width, depth, screen-space rectangle, or complete box convention is produced by this method.
+- The caller may combine these anchors with other dimensions or bounds data. That caller remains unidentified; do not fabricate the missing extents.
+
+**Revised next task**
+- Continue tracing the indirect interface Slot 0 consumer to identify how the two anchors are combined with other data, if at all.
+- Keep the caller/lifecycle question separate from the now-resolved list cardinality and element order.
+
+Static ARM32 disassembly and dump.cs field declaration only. Runtime coordinates and final 2D box extents remain unverified.
