@@ -2218,3 +2218,39 @@ A second, instruction-by-instruction pass over the actual ARM32 function at `0x0
 4. Trace the two vector-returning implementations and establish whether their outputs are in world, local, or another coordinate frame.
 
 This phase is a static-binary analysis update only; no runtime values or measured body dimensions are claimed.
+
+
+### 21.34 Phase 21AH — Resolve Player+0x4DC and the fourth vector path
+
+**Evidence sources**
+- Matching dump.cs Library artifact, 69,504,587 bytes.
+- Matching libil2cpp.so ELF32 ARM binary, Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`.
+- Static disassembly of GetBoundingBoxList at RVA `0x06867050`.
+
+**Resolved field identity**
+- Exact class: `COW.GamePlay.Player`, TypeDefIndex `34147`.
+- Player field `+0x4DC` is declared `protected ITransformNode HMLALBOMDAL`.
+- This corrects the earlier Phase 21AG statement that the field type was unknown. The binary load at `0x06867390` (`ldr r6, [r10,#0x4dc]`) matches the declaration.
+- Adjacent fields at `+0x4D8`, `+0x4E0`, `+0x4E4`, etc. are also ITransformNode references. Their semantic roles are not established by the type sequence alone.
+
+**Interface contract and fourth-vector path**
+- `GCommon.ITransformNode`, TypeDefIndex `38836`, declares one method: `Transform get_transform()` (interface Slot 0).
+- `GCommon.TransformNode` implements `get_transform()` at RVA `0x0810132C`, Slot 4.
+- In GetBoundingBoxList, code loads the interface object's vtable and resolves an interface method pair before the indirect call at `0x06867414`. The returned object is passed to helper `0x052AB888` with a Vector3 out-buffer at `sp+0x10`; the resulting three words are appended to the cached list.
+- This establishes that the fourth vector is derived through the ITransformNode field's transform-access path. The exact managed/native identity of helper `0x052AB888` is not yet mapped; do not label the result as Transform.position as a fully proven fact.
+
+**Virtual slot clarification**
+- Player.GetBoundingBoxList() is explicitly marked Slot 98 in dump.cs.
+- The separate dispatch sequence at `0x06867340` and `0x06867408-0x06867414` must not be equated with Player Slot 98. The latter resolves an interface implementation for the object loaded from Player+0x4DC.
+
+**Updated evidence boundary**
+- Confirmed: Player+0x4DC is ITransformNode HMLALBOMDAL; its interface exposes get_transform(); the fourth vector is produced after that interface dispatch and a subsequent helper call.
+- Not yet confirmed: the semantic rig/body node represented by HMLALBOMDAL; whether helper `0x052AB888` is precisely the Transform position getter; coordinate frame and units; semantic meanings of all four list entries.
+- Do not infer physical dimensions or top/bottom labels from this result.
+
+**Next static-analysis targets**
+1. Map helper `0x052AB888` through its ARM veneer/GOT target and compare the target with Unity Transform injected accessors.
+2. Identify concrete runtime class assignments to HMLALBOMDAL through Player initialization/assignment code.
+3. Resolve the first two static Vector3 source references and the third Player virtual call without assuming their meanings.
+
+Static analysis only; no runtime values, live measurements, or metre-scale dimensions are claimed.
