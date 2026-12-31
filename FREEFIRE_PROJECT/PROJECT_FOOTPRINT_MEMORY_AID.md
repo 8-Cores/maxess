@@ -3092,7 +3092,7 @@ su -c "$BIN"
 ## Phase 21BH — Integrate per-entity controller bounds into the APK live reader (2026-12-31)
 
 **Implementation**
-- Replaced the live JSONL stdout stream with a versioned little-endian binary protocol. Header is 180 bytes; entity record is 40 bytes; both sizes are guarded by C static assertions.
+- Replaced the live JSONL stdout stream with a versioned little-endian binary protocol. Header is 184 bytes; entity record is 40 bytes; both sizes are guarded by C static assertions.
 - Added bundled ARM64 native reader source at TEST_BLOCKS/th_live_reader_binary_probe.c. It samples each replicated PlayerNetwork's own legacy CharacterController native fields, not local-player dimensions shared across entities.
 - Per entity: legacy wrapper Player +0x388 -> cached native pointer +0x08; height native +0x64; radius +0x68; center XYZ +0x6C..+0x74. Active Player height override uses Player +0xB14 and center-Y +0xB18 when +0xB10 is set.
 - Filters records unless local/teammate flags are valid; excludes local player and teammates. Omits the observed dead/despawn collapse when both height and radius are <=0.02. PhysicalCCT mode is skipped because its active center path is not integrated.
