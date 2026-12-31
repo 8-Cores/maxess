@@ -2341,3 +2341,41 @@ Static binary/metadata analysis only; no live sampling or physical dimensions ar
 - Keep vector 1 and vector 2 semantically unknown until their data-producing path is proven.
 
 Static binary analysis only; no runtime values, world-coordinate interpretation, or physical dimensions are claimed.
+
+
+### 21.38 Phase 21AL — Correct the first static-vector pointer-chain model
+
+**Rechecked instruction semantics**
+- Exact method: `Player.GetBoundingBoxList()`, RVA `0x06867050`.
+- The distinct first static-data path is:
+  - `0x06867178`: load literal `0x038E66F8` from `0x068674A0`.
+  - `0x06867180`: PC-relative indexed load resolves GOT slot `0x0A14D880`.
+  - `0x06867184`: dereference that GOT slot; the ELF `R_ARM_RELATIVE` relocation addend is `0x0A3F3CD4`.
+  - `0x06867188`: dereference the word at `0x0A3F3CD4`.
+  - `0x06867188` is followed by `0x0686718C`: dereference the value just loaded at offset `+0x5C`.
+  - `0x0686718C-0x06867198`: read three consecutive words from the resulting address and stage them as the first Vector3 candidate.
+- Important correction: the `+0x5C` access is **not** `[0x0A3F3CD4 + 0x5C]`. It is `[ *(uint32_t*)0x0A3F3CD4 + 0x5C ]`. The earlier direct inspection of bytes at `0x0A3F3D30` therefore did not inspect the actual vector source.
+
+**Pointer value and interpretation**
+- The first word stored at `0x0A3F3CD4` in the file image is `0x200237EF`.
+- This is not a conventional aligned native data pointer. Its low bit is set, so it may be a tagged/encoded pointer or a Thumb-address-like value; neither interpretation is proven.
+- The code performs no visible untagging or decoding between loading this word and using it as the base for the `+0x5C` dereference. This suggests either a valid target representation in the process address space or an assumption handled by the runtime/mapping; static bytes alone cannot decide.
+- The three words ultimately copied into the list are loaded from the address returned by that `+0x5C` dereference. Their semantic identity and coordinate frame remain unknown.
+
+**Revised hypotheses, ranked conservatively**
+1. **Runtime-resolved/encoded object reference:** the odd value may be a tagged or encoded reference whose interpretation depends on a runtime mapping or representation. This best explains the unaligned value, but needs runtime mapping evidence.
+2. **Thumb code pointer or callable descriptor:** low-bit tagging is consistent with ARM Thumb function addresses, but the subsequent data-member dereference at `+0x5C` makes a plain function pointer unlikely unless the address points into a callable data structure or executable mapping with embedded data.
+3. **Obfuscated/packed metadata token:** possible from the unusual high-bit pattern, but no decode operation is visible in this local instruction window; this remains weaker without identifying the producer/consumer.
+
+**Independent control-flow observation**
+- Before this load, a one-time byte guard at `0x06867158-0x06867174` gates a helper call at `0x0686716C`; the guard is then set to 1. This is consistent with one-time initialization of an associated static/type-level resource, but does not by itself identify the resource or prove a C# static constructor.
+- The two earlier GOT paths at `0x06867114-0x06867138` are separate helper inputs used while creating/caching the list. They should not be conflated with the first vector's actual three-word source.
+- The first and second static-vector paths are still not semantically identified. No world-space, local-space, top, bottom, or extent labels are justified yet.
+
+**Next discriminating tests**
+- Resolve the runtime address space containing `0x200237EF` in the matching process and determine whether the value is a mapped pointer, a tagged pointer, or a Thumb code address. Do not dereference it in a probe until mapping/validity is established.
+- Inspect the target's memory at base+`0x5C` only after that validity check; record the three words and compare them across multiple entities/frames.
+- Trace the one-time guard helper and the static owner's type metadata to identify the initialization owner.
+- Separately prove the Player vtable base before promoting the third vector from candidate to confirmed accessor.
+
+Static binary analysis only. This phase corrects the pointer arithmetic model; it does not claim a live pointer resolution or identify the vector's meaning.
