@@ -11,12 +11,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
-    private static final int REQUEST_SNAPSHOT = 41;
     private TextView status;
 
     @Override protected void onCreate(Bundle state) {
@@ -34,33 +30,14 @@ public final class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("مختبر Android مستقل: يتضمن قارئ Native ARM64 داخل APK ويشغّله بصلاحيات Root مباشرة. لا يحتاج Termux أو Clang أو ملفات بيانات خارجية. يمكن أيضًا فتح لقطة JSON محفوظة للاختبار دون اتصال.");
+        note.setText("قارئ Native ARM64 مدمج داخل APK. يقرأ أبعاد كل كيان من CharacterController، يستبعد المحلي والأصدقاء والحالات ذات أبعاد الموت، ثم يرسل إطارًا ثنائيًا إلى طبقة الإسقاط. يتطلب صلاحية Root وإذن الظهور فوق التطبيقات.");
         note.setTextColor(0xFFB6C2D2);
         note.setTextSize(14);
         note.setPadding(0, dp(14), 0, dp(20));
         root.addView(note);
 
-        Button load = new Button(this);
-        load.setText("اختيار لقطة الإسقاط وتشغيل Overlay");
-        root.addView(load);
-        load.setOnClickListener(v -> {
-            if (!Settings.canDrawOverlays(this)) {
-                Intent p = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(p);
-                Toast.makeText(this, "امنح إذن الظهور فوق التطبيقات ثم اضغط الزر مجدداً.",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            picker.addCategory(Intent.CATEGORY_OPENABLE);
-            picker.setType("application/json");
-            startActivityForResult(picker, REQUEST_SNAPSHOT);
-        });
-
-
         Button live = new Button(this);
-        live.setText("تشغيل الاختبار الحي المدمج (Root)");
+        live.setText("تشغيل الاختبار الحي (Root)");
         root.addView(live);
         live.setOnClickListener(v -> {
             if (!Settings.canDrawOverlays(this)) {
@@ -75,7 +52,7 @@ public final class MainActivity extends Activity {
             service.setAction(ProjectionOverlayService.ACTION_START_LIVE);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
             else startService(service);
-            status.setText("طُلب تشغيل قارئ ARM64 المضمّن داخل التطبيق بصلاحيات Root.");
+            status.setText("طُلب تشغيل القارئ الثنائي المضمّن بصلاحيات Root.");
         });
 
         Button stop = new Button(this);
@@ -92,44 +69,12 @@ public final class MainActivity extends Activity {
         status.setTextColor(0xFFBDE8CE);
         status.setTextSize(13);
         status.setPadding(0, dp(18), 0, 0);
-        status.setText("الحالة: بانتظار ملف لقطة.");
+        status.setText("الحالة: بانتظار تشغيل القارئ.");
         root.addView(status);
         setContentView(root);
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_SNAPSHOT || resultCode != RESULT_OK ||
-                data == null || data.getData() == null) return;
-        try {
-            String json = readText(data.getData());
-            Intent service = new Intent(this, ProjectionOverlayService.class);
-            service.setAction(ProjectionOverlayService.ACTION_START);
-            service.putExtra(ProjectionOverlayService.EXTRA_SNAPSHOT, json);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
-            else startService(service);
-            status.setText("أُرسلت اللقطة إلى خدمة Overlay.");
-        } catch (Exception e) {
-            status.setText("فشل تحميل اللقطة: " + e.getMessage());
-        }
-    }
-
-    private String readText(Uri uri) throws Exception {
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            if (in == null) throw new IllegalStateException("تعذر فتح الملف");
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = in.read(b)) != -1) {
-                if (out.size() + n > 2 * 1024 * 1024)
-                    throw new IllegalArgumentException("حجم اللقطة يتجاوز 2 MiB");
-                out.write(b, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
-    }
-
-    private int dp(float v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    private int dp(float value) {
+        return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }
