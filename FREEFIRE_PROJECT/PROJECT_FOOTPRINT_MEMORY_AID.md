@@ -2554,3 +2554,52 @@ Static binary and metadata analysis only. This phase does not assert runtime poi
 - Until those mappings are demonstrated, vector 1 and vector 2 remain semantically unresolved.
 
 Static metadata and native-disassembly analysis only. No runtime pointer dereference or geometric-bound claim is added by this phase.
+
+
+### 21.43 Phase 21AQ — Resolve both metadata-usage indices to managed entities; audit the resulting +0x5C ambiguity (2026-12-31)
+
+**MetadataRegistration candidate and structural validation**
+- The metadata header's TypeDefinition table is at file offset `0x02619C78`, size `0x003C1E60`. With the v31 TypeDefinition record size `0x58`, this yields `0xAEE4` (= 44,772) definitions.
+- A v31-shaped `Il2CppMetadataRegistration` candidate is located at VA `0x0A09F574` (file offset `0x0A09B574`, in the `.data.rel.ro` PT_LOAD mapping).
+- Its eight 32-bit count/pointer pairs are internally plausible:
+  - genericClasses: count `0x6C96`, pointer `0x0A00B148`
+  - genericInsts: count `0x54FB`, pointer `0x0A050B78`
+  - genericMethodTable: count `0xE5FF`, pointer `0x01103614`
+  - types: count `0x19A27`, pointer `0x0A0D9BDC`
+  - methodSpecs: count `0x20B2F`, pointer `0x00F7AFE0`
+  - fieldOffsets: count `0xAEE4`, pointer `0x0A221950`
+  - typeDefinitionsSizes: count `0xAEE4`, pointer `0x0A24D4E0`
+  - metadataUsages: count `0`, pointer `0`
+- The matching TypeDefinition count appears in both the fieldOffsets and typeDefinitionsSizes pairs, consistent with the v27+ registration shape. The types and methodSpecs counts both cover the target decoded indices. Their arrays and selected entries map into valid PT_LOAD-backed regions. This is a strong structural identification, not a runtime memory validation.
+
+**Vector 1 TypeInfo target — entity resolved, data meaning not resolved**
+- `types[0x1564C]` resolves to an `Il2CppType*` at VA `0x0A524504`.
+- Its 32-bit type data is `0x6C6A` (= TypeDefIndex 27754) and its type code is `IL2CPP_TYPE_CLASS`.
+- TypeDefIndex 27754 is `UILobbySocialAreaScene.<>c__DisplayClass174_0`.
+- Its metadata declares one field, `Vector3 localPos`, as an instance field at object offset `+0x8`; no static Vector3 field is declared for this type in the dump.
+- Native code at `0x0686727C` reads the resolved class-like object's `+0x5C) member, then reads three floats from the returned pointer. If this object is an `Il2CppClass` and `+0x5C` is its static_fields member, the resulting vector is not explained by this type's declared static fields. Do not relabel it as `localPos`: the latter is an instance field and the access path does not establish that equivalence.
+- Result: the TypeInfo target's managed type is resolved, but the runtime object/member interpretation and vector semantics remain unresolved. This discrepancy is now an explicit investigation target.
+
+**Vector 2 MethodRef target — method and generic argument resolved**
+- `methodSpecs[0x2039C]` resolves to `Il2CppMethodSpec`:
+  - methodDefinitionIndex `0x465E8`
+  - classIndex `-1`
+  - methodIndex `0x510D`
+- The referenced generic method instantiation at genericInst index `0x510D` has one type argument: TypeDefIndex 23339, `UIRoomDropListTemplateController`.
+- Method definition index `0x465E8` has token `0x060465E9`, name `OpenChildController`, and declaring TypeDefIndex 39405, `GCommon.UIBaseController`. The dump identifies the generic overload as `UIBaseController.OpenChildController<T>(Transform parent, Vector3 localPosition, ...)`.
+- `UIBaseController` separately declares static `Vector3 RemotePosition` at static-field offset `0x0`. This is a plausible related vector source because the resolved MethodRef belongs to that class, but the current native instruction window only proves a read through the MethodRef-resolved object at `+0x5C); it does not yet prove that this is `UIBaseController.static_fields` or `RemotePosition`.
+- Result: the exact MethodSpec, generic argument, method, and declaring class are resolved. The `+0x5C) member and vector's identity remain unproven.
+
+**Revised conclusion**
+- Both opaque metadata indices are now mapped to concrete managed entities:
+  - TypeInfo → `UILobbySocialAreaScene.<>c__DisplayClass174_0` (TypeDefIndex 27754).
+  - MethodRef → `UIBaseController.OpenChildController<UIRoomDropListTemplateController>` (method token `0x060465E9`).
+- This does not yet establish the semantic identity of either returned vector. The first mapping exposes a static-storage/instance-field mismatch; the second points to a class with a plausible static Vector3 but the MethodRef-to-class storage chain has not been proven.
+- Do not promote either vector to top/bottom/center/extents or use them as AABB corners. The four-element list still has no established complete AABB convention.
+
+**Next narrow task**
+- Trace the full runtime-resolution/data-flow contract for the TypeInfo and MethodRef usage cells, especially the object passed to the `+0x5C` load; reconcile TypeInfo's closure-class metadata with its observed storage.
+- Check the generic MethodInfo/declaring-class path separately from the TypeInfo class path. Do not assume both `+0x5C` reads have the same owner or semantics.
+- Only after this reconciliation should either vector be named or used to define bounds.
+
+Static metadata and native-disassembly analysis only. No runtime addresses or geometric extents are claimed.
