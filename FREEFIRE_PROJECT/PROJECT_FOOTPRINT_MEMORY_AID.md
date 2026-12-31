@@ -2926,3 +2926,45 @@ Evidence: user-provided complete runtime output from the read-only controller-di
 **Interpretation boundary**
 - This phase identifies the managed-wrapper-to-icall dispatch and where resolved pointers are cached. It does not yet reveal the native function bodies, the native CharacterController object layout, or live property values.
 - Next: run the cache probe, verify each target's mapping, then statically inspect the resolved native implementation(s). Do not derive native object offsets from the wrapper's cached pointer.
+
+
+### 21.54 Phase 21BB — Trace native CharacterController property accessors into the cached native object (2026-12-31)
+
+**Binary identity and method**
+- Re-opened the Library artifact `libunity.so` (15,663,012 bytes; recorded SHA-256 `651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321`) and disassembled in Thumb mode using the ELF32 ARM image.
+- Runtime cache probe supplied by the user maps the resolved functions to this same `libunity.so`:
+  - `get_height`: pointer `0xe2553cad`, Thumb code address `0xe2553cac`, module RVA `0x001facac`.
+  - `get_center_Injected`: pointer `0xe2553de5`, Thumb code address `0xe2553de4`, module RVA `0x001fade4`.
+- The corresponding static code addresses were rechecked against the ELF. The low bit in the runtime function pointer is the ARM Thumb-state bit and must be cleared when disassembling.
+
+**Native object pointer extraction**
+- Both property implementations use helper `libunity.so + 0x003E5F18` to obtain the native pointer from a non-null UnityEngine.Object wrapper:
+  - `cmp r0,#0`
+  - if non-null: `ldr r0,[r0,#0x08]`
+  - otherwise return null.
+- This confirms that the property bodies operate on the cached native object pointer stored at wrapper +0x08; it does not make +0x08 an offset in the native object itself.
+
+**Height field — directly established**
+- `get_height` implementation at RVA `0x001FACAC` obtains the native object pointer and, on its normal non-null return path, executes `ldr r0,[r0,#0x64]`.
+- This is direct evidence that the getter returns the 32-bit value stored at native-object offset `+0x64` (consistent with a float return on ARM32).
+- The exact native object identity is the object pointer supplied through the CharacterController wrapper path. Do not generalize this offset to unrelated Unity native objects.
+
+**Center field — directly established**
+- `get_center_Injected` implementation at RVA `0x001FADE4` obtains the same kind of native object pointer.
+- It calls helper `libunity.so + 0x0039B99C`, whose instructions are:
+  - `ldrd r2,r3,[r1,#0x6C]`
+  - `ldr r1,[r1,#0x74]`
+  - stores those 12 bytes as the returned Vector3.
+- Thus the returned center components are read from native-object offsets `+0x6C`, `+0x70`, and `+0x74`, in X/Y/Z order. This is not a Player field and not a Transform field.
+
+**Still unresolved**
+- The user's pasted runtime output did not include the `get_radius` cache record; no radius field offset is established in this phase.
+- `get_upDirection_Injected` cache slot was zero in the supplied sample; this means unresolved/not cached at that instant, not absent.
+- The native object pointer and these fields have not yet been sampled together for the local player in a runtime read-only test. Static getter behavior is established; live values and plausibility remain unverified.
+- Do not infer radius from adjacent offsets or assume a field at +0x60 without disassembling the resolved radius getter.
+
+**Next bounded step**
+- Build a read-only local-player probe that reuses the existing replication traversal and obtains the local Player's legacy CharacterController managed wrapper, then its cached native pointer at wrapper +0x08.
+- Read and print raw bytes/floats for the established height field (+0x64) and center vector (+0x6C..+0x74), alongside pointer validity and the existing Player height-override flag (+0xB10). Include a clearly labelled exploratory raw window around +0x60 only if needed; do not label it radius.
+- Obtain the missing runtime `get_radius` cache-pointer record and disassemble that target before naming a radius field.
+- No getter is invoked; no game memory is written; no hooks or patches are installed. No final 2D box dimensions are claimed yet.
