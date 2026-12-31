@@ -129,7 +129,7 @@ typedef struct PACKED {
     uint32_t entity_count;
 } FrameHeader;
 
-_Static_assert(sizeof(FrameHeader) == 180, "binary frame header size mismatch");
+_Static_assert(sizeof(FrameHeader) == 184, "binary frame header size mismatch");
 
 typedef struct PACKED {
     uint32_t dictionary_index, flags;
