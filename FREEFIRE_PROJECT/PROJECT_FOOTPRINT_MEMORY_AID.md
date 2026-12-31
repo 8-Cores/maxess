@@ -2468,16 +2468,3 @@ Static binary analysis only; no runtime pointer validity or coordinate semantics
 - No new runtime coordinates, projection correctness, box dimensions, or live camera values are claimed.
 
 This phase is a static source/metadata cross-audit only. It deliberately does not convert unrelated gameplay-manipulation fragments into operational instructions.
-
-
-## 21AM — Offline point-set AABB validation probe (2026-12-31)
-
-- Added `FREEFIRE_PROJECT/TEST_BLOCKS/offline_entity_pointset_aabb_probe.c`.
-- Purpose: calculate the axis-aligned envelope of externally captured Vector3 point sets, grouped by sample and entity tag.
-- Input CSV: `sample_id,entity_tag,point_id,x,y,z`; optional header; rejects malformed/non-finite rows and duplicate point IDs within a sample/entity group.
-- Output explicitly labels the result `POINT_SET_AABB_ONLY`; it does **not** establish that the supplied points are body bounds, nor assign semantics to the four values emitted by `Player.GetBoundingBoxList()`.
-- This is an offline file parser: no process attachment, driver initialization, memory reads, entity enumeration, or projection/overlay integration.
-- Build convention: `clang -std=c11 -O2 -Wall -Wextra -Wconversion -pedantic`.
-- Download convention: raw GitHub URL on `feature/ffth-projection-lab-apk`, then compile locally. No `$HOME` helper dependency is embedded in the source.
-- Source commit: `74278711ad6bd250c07096598dc05e455da3c00c`.
-- Evidence status: tooling added; no capture has yet been analyzed and no entity-bound dimensions are established.
