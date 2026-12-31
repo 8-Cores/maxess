@@ -241,10 +241,19 @@ public final class ProjectionOverlayService extends Service {
     }
 
     private void postLiveStatus(String value) {
-        mainHandler.post(() -> { if (overlay != null) overlay.setLiveStatus(value); });
+        mainHandler.post(() -> {
+            if (overlay == null) return;
+            if ("GAME PAUSED".equals(value)) overlay.setVisibility(View.INVISIBLE);
+            else overlay.setVisibility(View.VISIBLE);
+            overlay.setLiveStatus(value);
+        });
     }
     private void postLiveFrame(Snapshot frame, String value) {
-        mainHandler.post(() -> { if (overlay != null) overlay.setLiveFrame(frame, value); });
+        mainHandler.post(() -> {
+            if (overlay == null) return;
+            overlay.setVisibility(View.VISIBLE);
+            overlay.setLiveFrame(frame, value);
+        });
     }
     private void stopLiveReader() {
         liveRunning = false;
