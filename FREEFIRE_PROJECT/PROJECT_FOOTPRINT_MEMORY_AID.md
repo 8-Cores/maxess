@@ -2186,3 +2186,35 @@ Validation status at this entry:
 **Evidence discipline**
 - This is static disassembly of the identified library only. It does not establish runtime values, coordinate frame, or body dimensions.
 - No binary was modified. The original artifact remains unchanged.
+
+
+## 21.33 Phase 21AG — Detailed control-flow correction for GetBoundingBoxList (2026-12-31)
+
+A second, instruction-by-instruction pass over the actual ARM32 function at `0x06867050` refines the preceding Phase 21AF notes.
+
+**Verified control flow**
+- A one-time initialization block resolves several metadata/type handles, then the method checks a generic-wrapper condition. The wrapper path branches to `0x08421F5C`.
+- Normal path loads `Player+0xB70`. A non-null value skips construction and returns the cached list.
+- On a null cache, it constructs a `List<Vector3>` and stores it at `Player+0xB70`.
+- It appends two Vector3 values assembled from two distinct triples read through static-data structures (the triples are loaded as three 32-bit words and passed to the list append helper at `0x052B03DC`).
+- It then invokes a virtual method through the Player object's vtable pair at offsets `+0x808/+0x80C`, receiving a Vector3 through an out-parameter at stack `sp+0x10`; that value is appended through helper `0x052B5BBC`.
+- Finally it loads an object pointer from `Player+0x4DC`, resolves a virtual method for that object, invokes it with a Vector3 out-parameter, and appends the returned Vector3 through the same helper `0x052B5BBC`.
+- The method returns the cached list pointer.
+
+**Correction to prior wording**
+- The four values are not all sourced as described in the prior entry: the first two are static-data triples, the third is returned by a virtual call on Player, and the fourth is returned by a virtual call on the object stored at Player+0x4DC.
+- The call at `0x052B03DC` is reached by the two static-vector append paths; the call at `0x052B5BBC` is reached by the two dynamic-vector append paths. Treating the helper names as resolved managed methods would be premature.
+- The field at `Player+0x4DC` has not yet been identified from the matching Player declaration. Its type and role remain unknown; do not conflate it with similarly numbered fields in unrelated classes.
+
+**Current evidence boundary**
+- Confirmed: exactly four Vector3 append operations occur on the cache-initialization path; two static-origin and two virtual-call-origin; cache at +0xB70; method returns the list.
+- Not confirmed: the four vectors' semantics, coordinate frame, units, ordering, whether they represent paired bottom/top points, width/depth reference points, camera anchors, or a bespoke bounding representation.
+- No dimensions in metres can be derived from the static disassembly alone.
+
+**Next static-analysis targets**
+1. Identify the exact Player vtable entry represented by the pair at `+0x808/+0x80C` and map it to a managed method using the class virtual-method layout.
+2. Resolve the declaration and runtime type of the object field at `Player+0x4DC` from the exact Player field layout (not same-offset matches in other classes).
+3. Resolve the two static-data triples through their GOT/literal-pool references and identify their owning managed static fields/types.
+4. Trace the two vector-returning implementations and establish whether their outputs are in world, local, or another coordinate frame.
+
+This phase is a static-binary analysis update only; no runtime values or measured body dimensions are claimed.
