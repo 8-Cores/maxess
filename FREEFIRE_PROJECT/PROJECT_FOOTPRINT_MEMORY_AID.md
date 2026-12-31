@@ -2857,3 +2857,33 @@ Static binary/metadata findings only. No runtime dimensions or final 2D rectangl
 **Next bounded action**
 - Run the probe in a match containing the local player and at least one bot. Return the complete output.
 - Compare local and bot controller mode, pointer validity, dimensions, and orientation. If legacy mode is active without Player overrides, the next task is to resolve a legitimate read path for the native CharacterController getters; do not guess native object offsets.
+
+
+### 21.52 Phase 21AZ — Record live Legacy CharacterController mode across replicated entities (2026-12-31)
+
+**Runtime sample**
+- User ran `player_controller_dimensions_probe.c` in a live match.
+- Runtime module bases: `libil2cpp.so=0x91290000`, `libunity.so=0xe2359000`.
+- MatchGame: `0x85508aa0`; replication dictionary: `0x842751b0`; dictionary count 31, backing array length 37.
+- Probe enumerated 15 PlayerNetwork entities.
+
+**Controller-mode result**
+- All 15 records reported `USE_PHYSICAL_CCT=0` and `PHYSICAL_CCT_PTR=0`.
+- All 15 reported a non-null managed legacy CharacterController reference and a non-zero `LEGACY_CONTROLLER_NATIVE` pointer.
+- All 15 reported `PLAYER_HEIGHT_OVERRIDE_ACTIVE=0`.
+- The raw dormant override fields were height 1.34 and center-Y 0.67 for the non-local records; the local record showed center-Y 0.75. Since the override-active flag is zero, these raw values are not the effective dimensions and must not be used to construct the box.
+- This runtime sample therefore establishes Legacy-or-unresolved mode for every enumerated entity; it provides no live radius, effective height, center, or upDirection values.
+- The non-zero native controller pointers establish pointer presence only. They do not establish native field offsets or property values.
+
+**Entity-label and coordinate limits**
+- Exactly one entity was marked local (probe record 7). No entity was marked teammate in this run; the other 14 were only classified as NOT_TEAMMATE by the existing UMA flags. Do not promote that label to a confirmed enemy identity without the separate relationship evidence.
+- The emitted Transform-record XYZ values remain explicitly uncomposed and unproven as world-space coordinates. Their W2S outputs are candidate-only and cannot validate dimensions or box geometry.
+- Camera data was emitted with `VIEW_DIRTY_RAW=1` and `MATRIX_FRESHNESS=RAW_CACHE_ONLY_DIRTY_FLAGS_NOT_REFRESHED`; do not treat this sample as a fresh camera-matrix validation.
+
+**Decision / next bounded investigation**
+- PhysicalCCT field sampling is not the applicable path for this runtime state. Do not spend the next test on PhysicalCCT dimensions.
+- Resolve the actual native-backed UnityEngine.CharacterController property path for radius, height, center, and upDirection, or resolve the Player effective-height/center getter path, while preserving the Player +0xB10 override branch.
+- Use the existing native accessor RVAs and static ARM32 disassembly to trace the wrapper-to-native call and identify a defensible read/invocation route. Do not infer native offsets from the non-zero cached native pointer.
+- No runtime controller dimensions or 2D box extents are established by this phase.
+
+Evidence: user-provided complete runtime output from the read-only controller-dimensions probe. Static getter declarations/RVAs remain as documented in Phase 21AX.
