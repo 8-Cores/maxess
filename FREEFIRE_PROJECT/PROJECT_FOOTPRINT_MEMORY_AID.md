@@ -3023,3 +3023,28 @@ su -c "$BIN"
 - Height and center now have both static getter data-flow support and a matching live local-player memory sample. The sample's effective height/center source is the native getter path because the Player override flag is zero.
 - Radius is the only missing scalar for a capsule-derived envelope, but its getter body must be disassembled before any offset/value claim. Next inspect `libunity.so + 0x001FAB74` in Thumb mode, identify the exact native load and then make a bounded read-only runtime check of that offset against the resolved local native pointer.
 - No engine calls, writes, hooks, or patches were performed. No final box dimensions are claimed yet.
+
+
+### 21.57 Phase 21BE — Resolve native CharacterController radius field and match live sample (2026-12-31)
+
+**Static getter disassembly**
+- Runtime `get_radius` cache pointer from Phase 21BD: `0xE2553B75`, libunity delta `0x001FAB75`.
+- Cleared the ARM Thumb-state bit and disassembled `libunity.so + 0x001FAB74` using `llvm-objdump -d --triple=thumbv7-linux-gnueabihf`.
+- The accessor's non-null native-object path obtains the CharacterController native pointer and returns the 32-bit word loaded by `ldr r0, [r0, #0x68]` at RVA `0x001FABDA`.
+- Therefore the native CharacterController radius getter reads native-object offset `+0x68`. This is now statically established; it is not an inference from adjacency.
+
+**Live value match**
+- The same local native object sampled in Phase 21BD was `0x7F1BA1E0`.
+- Its raw diagnostic word at `native+0x68` was `0x3F000000`, float `0.5`.
+- Since the radius getter is proven to load `native+0x68`, the live getter-equivalent radius for that sample is `0.5`.
+- Combined local sample, with Player height override inactive: height `0.9` from native `+0x64`; center `(0, 0.53, 0)` from native `+0x6C/+0x70/+0x74`; radius `0.5` from native `+0x68`.
+
+**Geometry boundary**
+- These three values are now tied to the same local CharacterController native object and sample. They establish a capsule/controller parameter set for this sample, not a universal character mesh bound.
+- Note that sampled height `0.9` is less than twice the sampled radius `1.0`. Preserve the raw getter values; do not silently clamp, normalize, or reinterpret them. Before generating box corners, investigate whether the game/runtime applies a nonstandard controller convention or whether the values are transient/configuration-specific. A later repeat sample should confirm stability.
+- Player height override remains inactive in the captured state; if it becomes active, effective height/center selection must follow the Player override path rather than blindly reusing native getter values.
+- `get_upDirection_Injected` remains unresolved/not cached in the supplied sample. Do not assume arbitrary gravity orientation has been excluded; determine whether the controller uses world-up in this state before treating a world-Y-aligned envelope as validated.
+
+**Next bounded step**
+- Repeat the local-only read-only dimensions sample across stable gameplay snapshots to verify height/radius/center consistency, and inspect the Player top-position / bounding-anchor path to understand the height-vs-radius relationship. Keep the box synthesis pending until that discrepancy and the up-direction assumption are resolved.
+- No engine calls, writes, hooks, or patches were performed. No final 2D box dimensions are claimed.
