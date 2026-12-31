@@ -29,7 +29,7 @@ tasks.register("buildBundledRootReader", Exec) {
     outputs.file(readerAssetDir.map { it.file("th_live_reader_jsonl_probe") })
     doFirst {
         if (!readerSource.isFile()) throw new GradleException("Missing reader source: ${readerSource}")
-        def ndkDir = android.sdkComponents.ndkDirectory.get().asFile
+        def ndkDir = android.ndkDirectory
         def hostTag = System.getProperty("os.name").toLowerCase().contains("mac")
                 ? "darwin-x86_64" : "linux-x86_64"
         def compiler = new File(ndkDir,
