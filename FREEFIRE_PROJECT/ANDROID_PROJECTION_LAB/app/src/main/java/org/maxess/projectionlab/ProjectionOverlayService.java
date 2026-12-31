@@ -348,6 +348,14 @@ public final class ProjectionOverlayService extends Service {
                 maxX=Math.max(maxX,sx); maxY=Math.max(maxY,sy);
             }
             if (!finite(minX)||!finite(minY)||!finite(maxX)||!finite(maxY)) return null;
+            float vpLeft=s.viewport[0]*s.width;
+            float vpRight=(s.viewport[0]+s.viewport[2])*s.width;
+            float vpTop=(1f-s.viewport[1]-s.viewport[3])*s.height;
+            float vpBottom=(1f-s.viewport[1])*s.height;
+            if (maxX<vpLeft || minX>vpRight || maxY<vpTop || minY>vpBottom)
+                return null;
+            minX=Math.max(minX,vpLeft); maxX=Math.min(maxX,vpRight);
+            minY=Math.max(minY,vpTop); maxY=Math.min(maxY,vpBottom);
             return new float[]{minX,minY,maxX,maxY};
         }
         private void status(Canvas c,String text,int color) {
