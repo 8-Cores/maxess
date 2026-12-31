@@ -2770,3 +2770,58 @@ Static ARM32 disassembly and dump.cs field declaration only. Runtime coordinates
 - Do not infer box width/depth or synthesize screen bounds from the two anchor positions.
 
 Static dump.cs and ARM32 disassembly only. No runtime caller or final rectangle semantics are established.
+
+### 21.50 Phase 21AX — Trace the player capsule dimensions and mode-dependent top anchor (2026-12-31)
+
+**Player-side ownership and mode switch**
+- dump.cs TypeDefIndex 34147 (Player) declares:
+  - `UsePhysicalCharacterController` backing bool at Player +0x1C0.
+  - `PhysicalCCT` backing reference at Player +0x1C4.
+  - `CharacterController` reference at Player +0x388.
+- Native accessors confirm the first two mappings: Player.get_UsePhysicalCharacterController() RVA 0x06789284 reads byte +0x1C0; Player.get_PhysicalCCT() RVA 0x06789294 reads pointer +0x1C4.
+- These are alternative/conditional sources, not two interchangeable dimension records. A consumer must inspect the mode flag and validate the relevant pointer before reading dimensions.
+
+**PhysicalCCT dimensions and orientation**
+- PhysicalCCT is TypeDefIndex 36926 (dump.cs).
+- Public fields:
+  - SkinWidth +0x18
+  - Radius +0x1C
+  - Height +0x20
+  - CharacterUp +0x88
+  - CharacterForward +0x94
+  - CharacterRight +0xA0
+  - IsRotatingWithGravity +0x4E
+- PhysicalCCT.get_CenterOffset() RVA 0x078A55B8:
+  - With its configured-data path, it obtains the configured Vector3.
+  - Fallback path returns (0, SkinWidth + Height*0.5, 0).
+- PhysicalCCT.get_Position() RVA 0x078A5E78 resolves the component's configured/Transform position path; fallback reads its Transform reference at +0x188 and obtains Transform.position.
+- PhysicalCCT.get_CenterPosition() RVA 0x078A5F10:
+  - Configured-data path may provide the center directly.
+  - Fallback computes Position + CenterOffset component-wise.
+- Thus CenterPosition is the better center anchor when this component is active; do not assume it equals the Transform origin.
+
+**CharacterController alternative**
+- UnityEngine.CharacterController is TypeDefIndex 44217.
+- dump.cs confirms public native-backed properties: radius, height, center, and upDirection (among others).
+- Relevant property accessors: get_radius RVA 0x09DE8D00; get_height RVA 0x09DE8DA0; get_center RVA 0x09DE8E40; get_upDirection is declared later in the same class.
+- Player.GetCharacterHeight() RVA 0x067DFBE8 and Player.GetCharacterCenterY() RVA 0x0684C114 use the legacy controller path, with a special Player state branch:
+  - when Player +0xB10 is set, height comes from Player +0xB14 and center-Y from Player +0xB18;
+  - otherwise they obtain values from the CharacterController at Player +0x388.
+- Therefore even the legacy path has state-dependent overrides; blindly reading only CharacterController.height/center can disagree with the values the game itself uses.
+
+**Top-anchor mode logic**
+- Player.GetCharacterControllerTopPosition() RVA 0x0684BE0C was re-read as a complete control-flow path.
+- It first checks Player +0x1C0 (UsePhysicalCharacterController). If enabled, it checks PhysicalCCT +0x4E (IsRotatingWithGravity).
+- In the rotating-gravity branch, it obtains Player world position and computes:
+  `Top = PlayerPosition + CharacterUp * PhysicalCCT.Height`.
+- If that condition is not met, it falls through to the legacy/state-dependent path involving Player +0xB10, Player +0xB14, CharacterController +0x388, and the controller-height accessor. This confirms that the top anchor is not safely replaceable by a universal world-Y offset.
+- This is direct ARM32 disassembly plus matching dump.cs declarations; no runtime samples were taken.
+
+**Geometric consequence / next test**
+- Candidate capsule model for PhysicalCCT: CenterPosition, Height, Radius, CharacterUp, CharacterRight, CharacterForward.
+- Candidate legacy model: CharacterController.center, height, radius, upDirection; account for Player's +0xB10 override branch.
+- For an initial conservative 3D envelope, use the capsule's oriented axis and radius to construct a surrounding prism, then project its corners through the already-validated camera matrix and take screen-space min/max. This is an approximation of the capsule, not an exact mesh silhouette.
+- Do not mix Position and CenterPosition, or use global Y as the capsule axis when CharacterUp is available.
+- Still unverified: which controller mode is active for the tested player records at runtime, actual radius/height values, whether PhysicalCCT configuration overrides are active, and the final visual fit of the projected rectangle. Next work should validate these live values for one local player and one bot, then compare projected bounds against captured frames.
+
+Static binary/metadata findings only. No runtime dimensions or final 2D rectangle have been validated.
