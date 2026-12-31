@@ -2230,3 +2230,38 @@ The next bounded investigation should inspect the current TH binary's game-owned
 - This phase supersedes any tentative suggestion to treat Transform+0x8 as if it directly exposed position floats at +0x20/+0x24.
 - It does not invalidate the confirmed Player → ITransformNode → node+0x8 Transform reference chain.
 - It narrows Phase 21AC's runtime next step: prioritize game-owned Player position/top-position accessors; keep the NULL cached bounds-list and active-camera questions pending.
+
+
+## 21.31 Phase 21AE — First successful on-device Live Box render (2026-12-31)
+
+**User-provided runtime evidence**
+- The user supplied an on-device screenshot from the `com.dts.freefireth` projection lab showing the live overlay rendered over the running game.
+- Visible diagnostic header: `LIVE BOX TEST`, PID `11687`, `BOXES 15`, `DICT 41`.
+- Visible bounds status: `PROVISIONAL TEST DIMENSIONS`; camera diagnostics show `VIEW DIRTY 1` and `PROJ DIRTY 0` in this captured frame.
+- Fifteen green test rectangles are visibly drawn, including a tall rectangle around the local on-screen character and smaller rectangles at other projected entity positions. The renderer also displays dictionary-index labels and `TEST BOUNDS` markers.
+- This is direct visual evidence that the live JSONL → Snapshot → overlay drawing path is functioning on-device for this captured session. It supersedes the earlier status where APK/on-device rendering had not yet been confirmed.
+
+**What this capture establishes**
+- Live reader process was active for the captured session (PID shown as 11687).
+- The renderer received a dictionary containing 41 entries and produced 15 boxes in the displayed frame.
+- Camera/projection data was sufficiently usable in this frame to place rectangles on the screen; the visible placements demonstrate an operational projection path, not yet a fully validated coordinate convention or stable frame-to-frame freshness guarantee.
+- The local character is enclosed by a rectangle, confirming that the local-player sample reaches the renderer.
+
+**Limitations / unresolved measurements**
+- The rectangles still use provisional test dimensions, not measured character geometry. The screenshot does not establish actual collider bounds, skeleton extrema, head/foot anchors, or a model-independent body AABB.
+- `VIEW DIRTY 1` is a diagnostic flag in the captured frame; its precise lifecycle semantics and whether it indicates stale view data must be checked against the reader's implementation before interpreting it as a defect. `PROJ DIRTY 0` is recorded as displayed, without inferring more than the current diagnostic value.
+- A single screenshot cannot measure read frequency, sample age, dropped frames, or end-to-end latency. “Instantaneous” reading therefore remains an unquantified performance target.
+- `BOXES 15` versus `DICT 41` is a count observation only; it does not explain why the remaining entries were omitted.
+
+**Next bounded engineering direction**
+1. Replace the provisional rectangle fixture with a geometry source whose semantics and coordinate frame are independently established. Prefer documented/model-owned bounds or validated root/head/foot anchors; do not relabel the current synthetic dimensions as real body dimensions.
+2. Validate dimensions against controlled static poses and known avatar/model variants. Record per-model bounds separately if geometry differs; distinguish body bounds from collision bounds.
+3. Measure reader cadence and freshness explicitly using monotonic timestamps: sample interval, read duration, parse duration, frame age at draw, missed/duplicate sequence counts, and p50/p95 latency. Optimize only after a baseline exists.
+4. Investigate the `VIEW DIRTY` flag's producer and update lifecycle, and verify that view/projection matrices and viewport are refreshed coherently before each rendered frame.
+5. Keep this phase limited to renderer correctness, geometry validation using controlled fixtures, and performance instrumentation; do not infer physical dimensions from the screenshot alone.
+
+**Status update**
+- On-device live box rendering: **visually confirmed for one captured session**.
+- Actual body dimensions: **not yet established**.
+- Instantaneous read performance: **not yet measured**.
+- Camera freshness/coherence: **partially observed; diagnostic semantics pending**.
