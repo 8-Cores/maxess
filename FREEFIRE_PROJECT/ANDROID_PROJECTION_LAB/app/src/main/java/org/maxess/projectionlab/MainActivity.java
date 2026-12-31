@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("عارض Android تجريبي. يدعم لقطة JSON دون اتصال، أو قارئ Termux محلياً بصلاحيات root. وضع القارئ الحي يعرض حالة القراءة فقط؛ إحداثيات الكيانات الحالية غير مركبة ولا تُرسم كصناديق.");
+        note.setText("مختبر Android مستقل: يتضمن قارئ Native ARM64 داخل APK ويشغّله بصلاحيات Root مباشرة. لا يحتاج Termux أو Clang أو ملفات بيانات خارجية. يمكن أيضًا فتح لقطة JSON محفوظة للاختبار دون اتصال.");
         note.setTextColor(0xFFB6C2D2);
         note.setTextSize(14);
         note.setPadding(0, dp(14), 0, dp(20));
@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
 
 
         Button live = new Button(this);
-        live.setText("تشغيل القارئ الحي (Root + Termux)");
+        live.setText("تشغيل الاختبار الحي المدمج (Root)");
         root.addView(live);
         live.setOnClickListener(v -> {
             if (!Settings.canDrawOverlays(this)) {
@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
             service.setAction(ProjectionOverlayService.ACTION_START_LIVE);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
             else startService(service);
-            status.setText("طُلب تشغيل القارئ المحلي بصلاحيات root.");
+            status.setText("طُلب تشغيل قارئ ARM64 المضمّن داخل التطبيق بصلاحيات Root.");
         });
 
         Button stop = new Button(this);
