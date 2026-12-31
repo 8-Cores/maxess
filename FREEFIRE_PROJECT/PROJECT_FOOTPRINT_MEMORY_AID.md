@@ -2023,3 +2023,22 @@ Scope and evidence boundary:
 - Build/run is intended from Termux with Clang and no external library dependency.
 
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
+
+
+---
+
+## 2026-12-31 — Android local telemetry receiver
+
+The Android projection lab was extended on branch `feature/ffth-projection-lab-apk`:
+
+- Added a foreground-service mode that listens on loopback only: `127.0.0.1:47621`.
+- Added a UI control to start continuous telemetry reception.
+- Input framing: UTF-8 schema-1 JSON Lines; one complete snapshot per LF-terminated line.
+- Each frame is capped at 2 MiB and passed through the existing schema-1 validation/projection path.
+- The listener supports reconnect after a sender disconnects and closes its sockets when the service stops.
+- Added `TELEMETRY_STREAM.md` and `TEST_BLOCKS/telemetry_stream_sender.py` for replay transport tests.
+- Friend/enemy classification is not required by this stream contract; labels/states may remain neutral while spatial representation is validated.
+
+**Evidence boundary:** the Android receiver and replay sender are implemented as source changes. This does not establish a live game feed. No verified producer inside the controlled `com.dts.freefireth` test build was found in the repository; the producer must explicitly publish coherent schema-1 frames to the loopback endpoint. The app does not read game-process memory.
+
+**Build status:** pending CI for commit containing these changes. Do not treat source edits as a successful APK build until the workflow completes and APK verification passes.
