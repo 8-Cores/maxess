@@ -2739,3 +2739,34 @@ Static ARM32 disassembly and dump.cs field declaration only. External list reset
 - Keep the caller/lifecycle question separate from the now-resolved list cardinality and element order.
 
 Static ARM32 disassembly and dump.cs field declaration only. Runtime coordinates and final 2D box extents remain unverified.
+
+
+### 21.49 Phase 21AW — Interface-consumer census and inspect the CurrentLocalPawn HUD path (2026-12-31)
+
+**Managed-reference census**
+- Searched the full current dump.cs for the interface ONIFEDDFOOH. Its explicit managed references are limited to:
+  - GameFacade.CurrentLocalPawn() returning ONIFEDDFOOH (RVA 0x069EF350).
+  - UIHudLockedWarningController.m_LastPawn (object field +0x6C).
+  - GameModeSetting.IsAimingEnemyInGameMode(..., ONIFEDDFOOH, ...) and corresponding overrides/proxies.
+  - Player and the two known proxy classes implementing the interface.
+  - One generated wrapper returning ONIFEDDFOOH.
+- No managed field of type List<Vector3> outside Player's cached field was found that clearly stores the result of GetBoundingBoxList(). This census does not exclude indirect interface calls or reflection.
+
+**HUD candidate examined**
+- UIHudLockedWarningController.Update() is at RVA 0x06125E7C and directly calls GameFacade.CurrentLocalPawn() at 0x06125FB8.
+- The native body then performs an IL2CPP interface-map lookup and an indirect call at 0x061260A8. This makes it a relevant candidate path to inspect, but the current static pass does not yet prove which ONIFEDDFOOH member is selected.
+- A nearby TypeInfo usage token resolves to Vehicle (TypeDefIndex 38010), while CurrentLocalPawn's declared return type is ONIFEDDFOOH. This mismatch means the interface-map lookup must not be naively labelled as ONIFEDDFOOH Slot 0 without resolving the exact class/type operands and vtable index calculation.
+- The value returned from the indirect call is subsequently passed through generic helpers and a position-related path. The register/data-flow interpretation is not yet reconciled well enough to assert that it is the List<Vector3> result or that this method consumes the bounding anchors.
+
+**What is and is not established**
+- Confirmed: UIHudLockedWarningController.Update() calls CurrentLocalPawn() and performs an indirect dispatch through an IL2CPP interface-map sequence.
+- Not confirmed: that this dispatch selects ONIFEDDFOOH.GetBoundingBoxList(), that the returned object is a List<Vector3>, or that the method constructs a 2D rectangle from it.
+- The 189 direct native calls to CurrentLocalPawn() found in the executable section are not 189 bounding-list callsites; they are callers of the accessor and must be classified individually. Their presence alone is not evidence of bounding-list use.
+- No complete higher-level consumer of Player.GetBoundingBoxList() has been identified in this phase.
+
+**Next narrow task**
+- Resolve the type token at the UIHudLockedWarningController.Update() interface-map lookup and decode the exact interface vtable offset used at 0x06126090–0x061260A8.
+- If that dispatch is not ONIFEDDFOOH Slot 0, deprioritize this HUD path and continue with interface-dispatch candidates whose resolved interface type is ONIFEDDFOOH.
+- Do not infer box width/depth or synthesize screen bounds from the two anchor positions.
+
+Static dump.cs and ARM32 disassembly only. No runtime caller or final rectangle semantics are established.
