@@ -138,6 +138,7 @@ static void emit_status(uint32_t status) {
 }
 
 static int object_ptr(uint32_t p);
+static int read_mem(uintptr_t a, void *out, size_t n);
 static int ru32(uintptr_t a, uint32_t *v);
 static int ru8(uintptr_t a, uint8_t *v);
 static int rf32(uintptr_t a, float *v);
@@ -151,13 +152,22 @@ static int get_legacy_bounds(uint32_t player, float *height,
     if (!ru32((uintptr_t)player + PLAYER_LEGACY_CCT, &wrapper) ||
         !object_ptr(wrapper) ||
         !ru32((uintptr_t)wrapper + MANAGED_NATIVE, &native) ||
-        !object_ptr(native) ||
-        !rf32((uintptr_t)native + CCT_NATIVE_HEIGHT, height) ||
-        !rf32((uintptr_t)native + CCT_NATIVE_RADIUS, radius) ||
-        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x00u, &center[0]) ||
-        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x04u, &center[1]) ||
-        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x08u, &center[2]))
+        !object_ptr(native))
         return 0;
+
+    /* One contiguous read keeps H/R/Center from the same native snapshot. */
+    uint8_t raw[0x14];
+    if (!read_mem((uintptr_t)native + CCT_NATIVE_HEIGHT, raw, sizeof(raw)))
+        return 0;
+    memcpy(height, raw + 0x00, sizeof(float));
+    memcpy(radius, raw + 0x04, sizeof(float));
+    memcpy(&center[0], raw + 0x08, sizeof(float));
+    memcpy(&center[1], raw + 0x0C, sizeof(float));
+    memcpy(&center[2], raw + 0x10, sizeof(float));
+
+    uint32_t native_check = 0;
+    if (!ru32((uintptr_t)wrapper + MANAGED_NATIVE, &native_check) ||
+        native_check != native) return 0;
 
     if (!ru8((uintptr_t)player + PLAYER_HEIGHT_OVERRIDE, &override_active))
         return 0;
@@ -315,11 +325,14 @@ static int resolve_camera(uintptr_t unity, uint32_t match,
         !ru32((uintptr_t)managed+MANAGED_CAMERA_NATIVE,&cam) ||
         !object_ptr(cam)) return 0;
     *native=cam;
-    if (!read_mem((uintptr_t)cam+CAMERA_VIEW,view,16*sizeof(float)) ||
-        !read_mem((uintptr_t)cam+CAMERA_PROJECTION,proj,16*sizeof(float)) ||
+    /* View and Projection are adjacent: capture both in one ioctl. */
+    uint8_t matrices[0x80];
+    if (!read_mem((uintptr_t)cam+CAMERA_VIEW,matrices,sizeof(matrices)) ||
         !read_mem((uintptr_t)cam+CAMERA_VIEWPORT_RECT,rect,4*sizeof(float)) ||
         !ru8((uintptr_t)cam+CAMERA_VIEW_DIRTY,vdirty) ||
         !ru8((uintptr_t)cam+CAMERA_PROJECTION_DIRTY,pdirty)) return 0;
+    memcpy(view, matrices, 0x40);
+    memcpy(proj, matrices+0x40, 0x40);
     uint64_t ds=(uint64_t)unity+DISPLAY_SINGLETON_RVA;
     if (ds>UINT32_MAX || !ru32((uintptr_t)ds,&display) ||
         !object_ptr(display) ||
@@ -327,6 +340,70 @@ static int resolve_camera(uintptr_t unity, uint32_t match,
         !ru32((uintptr_t)display+DISPLAY_HEIGHT,height)) return 0;
     return *width>0 && *height>0;
 }
+static int get_candidate_xyz(uint32_t player, float xyz[3],
+                             int32_t *parent_index) {
+    uint32_t managed=0,native=0,hierarchy=0,index=0,matrix_list=0,parent_list=0;
+    if (!ru32((uintptr_t)player+PLAYER_TRANSFORM,&managed) ||
+        !object_ptr(managed) ||
+        !ru32((uintptr_t)managed+MANAGED_NATIVE,&native) ||
+        !object_ptr(native) ||
+        !ru32((uintptr_t)native+NATIVE_HIERARCHY,&hierarchy) ||
+        !object_ptr(hierarchy) ||
+        !ru32((uintptr_t)native+NATIVE_INDEX,&index) ||
+        index>=8192u ||
+        !ru32((uintptr_t)hierarchy+HIERARCHY_MATRIX_LIST,&matrix_list) ||
+        !object_ptr(matrix_list) ||
+        !ru32((uintptr_t)hierarchy+HIERARCHY_PARENT_LIST,&parent_list) ||
+        !object_ptr(parent_list)) return 0;
+
+    uint64_t record_address=(uint64_t)matrix_list+(uint64_t)index*RECORD_STRIDE;
+    uint64_t parent_address=(uint64_t)parent_list+(uint64_t)index*4u;
+    if (record_address>UINT32_MAX || parent_address>UINT32_MAX) return 0;
+
+    uint8_t record[RECORD_STRIDE];
+    uint32_t raw_parent=0;
+    if (!read_mem((uintptr_t)record_address,record,sizeof(record)) ||
+        !ru32((uintptr_t)parent_address,&raw_parent)) return 0;
+    memcpy(&xyz[0],record+0x00,sizeof(float));
+    memcpy(&xyz[1],record+0x04,sizeof(float));
+    memcpy(&xyz[2],record+0x08,sizeof(float));
+    *parent_index=(int32_t)raw_parent;
+
+    /* Candidate-A world-position semantics are validated for root records. */
+    if (*parent_index != -1) return 0;
+    if (!isfinite(xyz[0]) || !isfinite(xyz[1]) || !isfinite(xyz[2]))
+        return 0;
+
+    uint32_t native_check=0,hierarchy_check=0,index_check=0;
+    if (!ru32((uintptr_t)managed+MANAGED_NATIVE,&native_check) ||
+        native_check!=native ||
+        !ru32((uintptr_t)native+NATIVE_HIERARCHY,&hierarchy_check) ||
+        hierarchy_check!=hierarchy ||
+        !ru32((uintptr_t)native+NATIVE_INDEX,&index_check) ||
+        index_check!=index) return 0;
+    return 1;
+}
+
+static int view_matrix_sane(const float m[16]) {
+    float x[3]={m[0],m[1],m[2]};
+    float y[3]={m[4],m[5],m[6]};
+    float z[3]={m[8],m[9],m[10]};
+    float xx=x[0]*x[0]+x[1]*x[1]+x[2]*x[2];
+    float yy=y[0]*y[0]+y[1]*y[1]+y[2]*y[2];
+    float zz=z[0]*z[0]+z[1]*z[1]+z[2]*z[2];
+    float xy=x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
+    float xz=x[0]*z[0]+x[1]*z[1]+x[2]*z[2];
+    float yz=y[0]*z[0]+y[1]*z[1]+y[2]*z[2];
+    float det=x[0]*(y[1]*z[2]-y[2]*z[1])-
+              y[0]*(x[1]*z[2]-x[2]*z[1])+
+              z[0]*(x[1]*y[2]-x[2]*y[1]);
+    return isfinite(det) &&
+        fabsf(xx-1.0f)<0.15f && fabsf(yy-1.0f)<0.15f &&
+        fabsf(zz-1.0f)<0.15f && fabsf(xy)<0.10f &&
+        fabsf(xz)<0.10f && fabsf(yz)<0.10f &&
+        fabsf(fabsf(det)-1.0f)<0.20f;
+}
+
 int main(void) {
     for (;;) {
         target_pid = find_pid();
@@ -351,9 +428,7 @@ int main(void) {
 
         int ok = module_base("libil2cpp.so", &il2cpp) &&
                  module_base("libunity.so", &unity) &&
-                 resolve_context(il2cpp, &match, &dict, &entries, &count, &length) &&
-                 resolve_camera(unity, match, &camera, view, proj, rect,
-                                &width, &height, &vd, &pd);
+                 resolve_context(il2cpp, &match, &dict, &entries, &count, &length);
 
         if (!ok) {
             emit_status(FRAME_CONTEXT_FAILED);
@@ -388,8 +463,10 @@ int main(void) {
             int32_t parent=-1;
             int bounds_state=get_legacy_bounds(p->object,&h,&radius,center);
             if (bounds_state != 1) continue;
+            /* Current legacy samples have a local-Y-only center.
+             * Skip lateral center offsets until the rotation path is verified. */
+            if (fabsf(center[0])>0.05f || fabsf(center[2])>0.05f) continue;
             if (!get_candidate_xyz(p->object,xyz,&parent)) continue;
-            (void)parent;
 
             EntityRecord *e=&records[out_count++];
             memset(e,0,sizeof(*e));
@@ -398,6 +475,27 @@ int main(void) {
             e->xyz[0]=xyz[0]; e->xyz[1]=xyz[1]; e->xyz[2]=xyz[2];
             e->height=h; e->radius=radius;
             e->center[0]=center[0]; e->center[1]=center[1]; e->center[2]=center[2];
+        }
+
+        /* Capture camera matrices after entity sampling to reduce temporal skew. */
+        if (!resolve_camera(unity, match, &camera, view, proj, rect,
+                            &width, &height, &vd, &pd)) {
+            emit_status(FRAME_CAMERA_INVALID);
+            close(fd); fd=-1;
+            usleep(33333);
+            continue;
+        }
+        int camera_finite=1;
+        for (int i=0;i<16;i++)
+            if (!isfinite(view[i]) || !isfinite(proj[i])) camera_finite=0;
+        for (int i=0;i<4;i++)
+            if (!isfinite(rect[i])) camera_finite=0;
+        if (!camera_finite || width==0 || height==0 ||
+            rect[2]<=0.0f || rect[3]<=0.0f || !view_matrix_sane(view)) {
+            emit_status(FRAME_CAMERA_INVALID);
+            close(fd); fd=-1;
+            usleep(33333);
+            continue;
         }
 
         FrameHeader frame;
