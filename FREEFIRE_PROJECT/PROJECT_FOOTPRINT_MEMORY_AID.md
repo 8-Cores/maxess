@@ -2603,3 +2603,32 @@ Static metadata and native-disassembly analysis only. No runtime pointer derefer
 - Only after this reconciliation should either vector be named or used to define bounds.
 
 Static metadata and native-disassembly analysis only. No runtime addresses or geometric extents are claimed.
+
+
+### 21.44 Phase 21AR — Resolve the ARM32 +0x5C member using examples.txt and correct the evidence status (2026-12-31)
+
+**Direct evidence from the project's stored examples.txt**
+- The file `/FREEFIRE PROJECT/com.dts.freefireth/DOCUMENTATION/Resources/examples.txt` explicitly declares `Offsets::StaticClass = 0x5C` (line 548).
+- Its `Data::GetCurrentGame()` implementation reads `staticGameFacade = *(gameFacade + Offsets::StaticClass)`, then reads the first static field from `staticGameFacade` (line 157).
+- Therefore the example's own intended interpretation of `+0x5C` is the pointer from an `Il2CppClass` to its static-field storage, i.e. `Il2CppClass::static_fields` for this ARM32 layout. This is not a Player object field offset and not a bounding-box field offset.
+- This is directly consistent with the native `Player.GetBoundingBoxList()` TypeInfo path: the resolved TypeInfo class pointer is dereferenced, then the code loads `[class + 0x5C]` and reads three 32-bit float words from the returned storage.
+- Confidence upgrade: the semantic identity of the first `+0x5C` access is now **strongly established as Il2CppClass.static_fields**, supported by the example's explicit named offset and matching dereference chain. The earlier Phase 21AQ wording that left the member identity itself unresolved is superseded.
+
+**Remaining mismatch — storage content, not member identity**
+- The TypeInfo usage token `0x2002AC99` maps through the v31 metadata-registration candidate to TypeDefIndex 27754, `UILobbySocialAreaScene.<>c__DisplayClass174_0`.
+- The dump shows one instance field, `Vector3 localPos` at object offset `+0x8`, and does not show a declared static Vector3 field for this type.
+- Thus the `+0x5C` member is identified, but the reason this class's static-field storage supplies a Vector3 remains unexplained. Do not rename the vector `localPos`; the latter is an instance field and is not the field read by this native chain.
+
+**Second-vector linkage requires a targeted correction pass**
+- A fresh disassembly of the current `libil2cpp.so` at `Player.GetBoundingBoxList()` (RVA `0x06867050`) shows the second three-float load path at `0x0686726C–0x06867288`.
+- Its literal load at `0x0686726C` reads the word at `0x068674B4` (`0x038E6604)); the indexed PC-relative load at `0x06867274` resolves to GOT VA `0x0A14D880), the same GOT slot used by the first TypeInfo path.
+- That slot's on-disk relocation/addend points to data VA `0x0A3F3CD4`, whose first word is `0x2002AC99` (TypeInfo), not `0xC0040739` (MethodRef).
+- This conflicts with Phase 21AO/21AP's earlier attribution of the second path to a separate MethodRef token. Treat that attribution as **not currently linked to this exact instruction sequence** until the literal/GOT xrefs are reconciled. The MethodRef token `0xC0040739` and its MethodSpec mapping remain valid as a metadata mapping, but their association with vector 2 is not established by this re-disassembly.
+- Do not assume the two vector loads have distinct metadata owners or that both use the same resolved class until the runtime metadata-cell relationship is verified.
+
+**Revised status**
+- Confirmed/strong: `+0x5C = Il2CppClass.static_fields` for the relevant ARM32 class-pointer access.
+- Still unresolved: why TypeDefIndex 27754 supplies a populated Vector3 static-storage location despite no declared static Vector3 in the dump; whether vector 2 is a duplicate read from the same TypeInfo storage or a separate MethodRef path; and the semantic/coordinate role of either static vector.
+- The four values returned by `GetBoundingBoxList()` still do not establish AABB corners, min/max, or a complete bounds convention.
+
+Static evidence only. No runtime static-storage contents or geometric extents are claimed.
