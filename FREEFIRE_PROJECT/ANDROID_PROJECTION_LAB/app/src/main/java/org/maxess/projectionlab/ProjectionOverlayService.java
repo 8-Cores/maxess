@@ -112,10 +112,24 @@ public final class ProjectionOverlayService extends Service {
                         " && exec " + ROOT_READER_PATH;
                 Process p = new ProcessBuilder("su", "-c", rootCommand).start();
                 readerProcess = p;
+                final StringBuilder stderrTail = new StringBuilder();
                 Thread stderrDrainer = new Thread(() -> {
                     try (BufferedReader err = new BufferedReader(
                             new InputStreamReader(p.getErrorStream()))) {
-                        while (err.readLine() != null) { /* keep stderr pipe drained */ }
+                        String errLine;
+                        while ((errLine = err.readLine()) != null) {
+                            synchronized (stderrTail) {
+                                stderrTail.append(errLine).append('\n');
+                                while (stderrTail.length() > 2048) {
+                                    int cut = stderrTail.indexOf("\n");
+                                    if (cut < 0) {
+                                        stderrTail.delete(0, stderrTail.length() - 2048);
+                                        break;
+                                    }
+                                    stderrTail.delete(0, cut + 1);
+                                }
+                            }
+                        }
                     } catch (Exception ignored) {}
                 }, "ffth-reader-stderr");
                 stderrDrainer.setDaemon(true);
@@ -153,17 +167,17 @@ public final class ProjectionOverlayService extends Service {
                             state.append("LIVE READ  PID ").append(sample.optInt("pid"))
                                     .append("  ENTITIES ").append(entities.length())
                                     .append("  DICT ").append(sample.optInt("dictionary_count"))
-                                    .append("\\nDISPLAY ").append(display.getInt(0)).append(" x ")
+                                    .append("\nDISPLAY ").append(display.getInt(0)).append(" x ")
                                     .append(display.getInt(1)).append("  CAMERA 0x")
                                     .append(Long.toHexString(sample.optLong("camera")))
-                                    .append("\\nVIEW DIRTY ").append(dirty)
+                                    .append("\nVIEW DIRTY ").append(dirty)
                                     .append("  PROJECTION DIRTY ").append(pDirty)
                                     .append("  SOURCE ").append(sample.optString("xyz_semantics"));
                             for (int i = 0; i < entities.length(); i++) {
                                 JSONObject entity = entities.getJSONObject(i);
                                 JSONArray xyz = entity.getJSONArray("xyz");
                                 if (xyz.length() != 3) continue;
-                                state.append("\\n#").append(entity.optInt("dictionary_index"))
+                                state.append("\n#").append(entity.optInt("dictionary_index"))
                                         .append("  X ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(0)))
                                         .append("  Y ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(1)))
                                         .append("  Z ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(2)))
@@ -176,10 +190,17 @@ public final class ProjectionOverlayService extends Service {
                     }
                 }
                 int exit = p.waitFor();
-                if (liveRunning) postLiveStatus("ROOT READER EXIT: " + exit);
+                if (liveRunning) {
+                    String diagnostic;
+                    synchronized (stderrTail) {
+                        diagnostic = stderrTail.toString().trim();
+                    }
+                    postLiveStatus("ROOT READER EXIT: " + exit +
+                            (diagnostic.isEmpty() ? "" : "\n" + diagnostic));
+                }
             } catch (Exception e) {
                 postLiveStatus("ROOT READER START FAILED: " +
-                        e.getClass().getSimpleName());
+                        e.getClass().getSimpleName() + ": " + e.getMessage());
             } finally {
                 readerProcess = null;
                 if (liveRunning) {
