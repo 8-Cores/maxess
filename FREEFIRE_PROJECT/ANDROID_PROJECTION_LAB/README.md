@@ -21,7 +21,7 @@ For each replicated PlayerNetwork entity:
 - Exclude the observed death/despawn signature where height and radius both collapse to <=0.02.
 - PhysicalCCT entities are omitted until their configured center path is integrated.
 
-The overlay constructs an upright controller envelope from each entity's own center, height, and radius, projects its eight corners through the captured Unity View/Projection matrices and viewport, and takes the screen-space min/max. This is a controller envelope, not a skinned-mesh silhouette. It does not reuse local-player dimensions or fixed global dimensions.
+The overlay constructs an root-anchored controller envelope from each entity's own height and radius, projects its eight corners through the captured Unity View/Projection matrices and viewport, and takes the screen-space min/max. This is a controller envelope, not a skinned-mesh silhouette. It does not reuse local-player dimensions or fixed global dimensions.
 
 ## Build
 
