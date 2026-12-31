@@ -243,7 +243,7 @@ public final class ProjectionOverlayService extends Service {
     private void postLiveStatus(String value) {
         mainHandler.post(() -> {
             if (overlay == null) return;
-            if ("GAME PAUSED".equals(value)) overlay.setVisibility(View.INVISIBLE);
+            if (value != null && value.endsWith("GAME PAUSED")) overlay.setVisibility(View.INVISIBLE);
             else overlay.setVisibility(View.VISIBLE);
             overlay.setLiveStatus(value);
         });
