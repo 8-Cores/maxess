@@ -35,7 +35,7 @@ public final class ProjectionOverlayService extends Service {
     public static final String ACTION_START_LIVE = "org.maxess.projectionlab.action.START_LIVE_READER";
     private static final String CHANNEL = "projection_overlay";
     private static final int FRAME_MAGIC = 0x48544646;
-    private static final int FRAME_HEADER_BYTES = 180;
+    private static final int FRAME_HEADER_BYTES = 184;
     private static final int ENTITY_BYTES = 40;
     private static final int MAX_ENTITIES = 128;
     private WindowManager wm;
