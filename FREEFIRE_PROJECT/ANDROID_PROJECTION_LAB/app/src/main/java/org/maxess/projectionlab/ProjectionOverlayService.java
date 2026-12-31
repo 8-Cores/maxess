@@ -18,16 +18,26 @@ import android.view.View;
 import android.view.WindowManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.io.BufferedReader;\nimport java.io.InputStreamReader;\nimport android.os.Handler;\nimport android.os.Looper;\nimport java.util.ArrayList;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class ProjectionOverlayService extends Service {
     public static final String ACTION_START = "org.maxess.projectionlab.action.START_OVERLAY";
-    public static final String ACTION_STOP = "org.maxess.projectionlab.action.STOP_OVERLAY";\n    public static final String ACTION_START_LIVE = "org.maxess.projectionlab.action.START_LIVE_READER";
+    public static final String ACTION_STOP = "org.maxess.projectionlab.action.STOP_OVERLAY";
+    public static final String ACTION_START_LIVE = "org.maxess.projectionlab.action.START_LIVE_READER";
     public static final String EXTRA_SNAPSHOT = "snapshot_json";
     private static final String CHANNEL = "projection_overlay";
     private WindowManager wm;
-    private ProjectionView overlay;\n    private volatile boolean liveRunning;\n    private volatile Process readerProcess;\n    private Thread readerThread;\n    private final Handler mainHandler = new Handler(Looper.getMainLooper());\n    private static final String READER_PATH = "/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe";
+    private ProjectionView overlay;
+    private volatile boolean liveRunning;
+    private volatile Process readerProcess;
+    private Thread readerThread;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final String READER_PATH = "/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe";
 
     @Override public void onCreate() {
         super.onCreate();
@@ -41,6 +51,7 @@ public final class ProjectionOverlayService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopLiveReader();
             removeOverlay();
             stopForeground(true);
             stopSelf();
@@ -202,6 +213,7 @@ public final class ProjectionOverlayService extends Service {
     }
 
     @Override public void onDestroy() {
+        stopLiveReader();
         removeOverlay();
         super.onDestroy();
     }
@@ -211,19 +223,26 @@ public final class ProjectionOverlayService extends Service {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private Snapshot snapshot;
-        private String error;\n        private String liveStatus;
+        private String error;
+        private String liveStatus;
+        private String liveStatus;
 
         ProjectionView() {
             super(ProjectionOverlayService.this);
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
         }
-        void setSnapshot(Snapshot s) { snapshot = s; error = null; postInvalidate(); }
-        void setError(String e) { error = e == null ? "invalid snapshot" : e; postInvalidate(); }
+        void setSnapshot(Snapshot s) { snapshot = s; error = null; liveStatus = null; postInvalidate(); }
+        void setError(String e) { error = e == null ? "invalid snapshot" : e; liveStatus = null; postInvalidate(); }
+        void setLiveStatus(String value) { liveStatus = value; snapshot = null; error = null; postInvalidate(); }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (error != null) {
                 status(canvas, "SNAPSHOT ERROR: " + error, Color.RED);
+                return;
+            }
+            if (liveStatus != null) {
+                status(canvas, liveStatus, 0xFFBDE8CE);
                 return;
             }
             if (snapshot == null) {
