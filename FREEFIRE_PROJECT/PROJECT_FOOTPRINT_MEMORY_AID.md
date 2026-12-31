@@ -3087,3 +3087,20 @@ su -c "$BIN"
 - Reports `UsePhysicalCharacterController` and Player height-override state separately. It does not label posture or infer dimensions for the PhysicalCCT path.
 - No Unity method calls, memory writes, hooks, or patches. This test validates temporal stability and captures naturally changing dimensions; it does not itself validate the synthesized 2D box.
 - Test file commit: `2453ab9cbf35e0d90985e27c59e8dcb78a5b9bb3`.
+
+
+## Phase 21BH — Integrate per-entity controller bounds into the APK live reader (2026-12-31)
+
+**Implementation**
+- Replaced the live JSONL stdout stream with a versioned little-endian binary protocol. Header is 180 bytes; entity record is 40 bytes; both sizes are guarded by C static assertions.
+- Added bundled ARM64 native reader source at TEST_BLOCKS/th_live_reader_binary_probe.c. It samples each replicated PlayerNetwork's own legacy CharacterController native fields, not local-player dimensions shared across entities.
+- Per entity: legacy wrapper Player +0x388 -> cached native pointer +0x08; height native +0x64; radius +0x68; center XYZ +0x6C..+0x74. Active Player height override uses Player +0xB14 and center-Y +0xB18 when +0xB10 is set.
+- Filters records unless local/teammate flags are valid; excludes local player and teammates. Omits the observed dead/despawn collapse when both height and radius are <=0.02. PhysicalCCT mode is skipped because its active center path is not integrated.
+- Android service now reads fixed-size binary frames and derives an upright per-entity controller envelope from root XYZ, center, height, and radius before using the existing camera projection path.
+- Removed the offline JSON snapshot picker/parser and JSONL handoff in favor of the binary live-only path.
+- Acquisition cadence set to approximately 30 Hz.
+
+**Evidence boundary**
+- Controller dimensions are read per entity; geometry is an upright controller envelope, not an exact skinned-mesh silhouette.
+- The dead/despawn threshold reflects the observed collapsed dimensions and should be checked against the next device capture.
+- This phase records source implementation only. CI compilation, APK artifact verification, and on-device tracking have not yet been confirmed.
