@@ -129,6 +129,11 @@ public final class ProjectionOverlayService extends Service {
                             JSONArray viewport = sample.getJSONArray("viewport");
                             JSONArray display = sample.getJSONArray("display");
                             JSONArray entities = sample.getJSONArray("entities");
+                            if (!"UNCOMPOSED_CANDIDATE_A".equals(
+                                    sample.optString("xyz_semantics", ""))) {
+                                postLiveStatus("ROOT READER: UNKNOWN XYZ SEMANTICS");
+                                continue;
+                            }
                             if (view.length() != 16 || projection.length() != 16 ||
                                     viewport.length() != 4 || display.length() != 2) {
                                 postLiveStatus("ROOT READER: INVALID_SAMPLE_SCHEMA");
@@ -184,7 +189,7 @@ public final class ProjectionOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentTitle("Projection Overlay")
-                .setContentText("Matrix-driven replay renderer")
+                .setContentText("Root reader and offline snapshot renderer")
                 .setOngoing(true).build();
     }
 
@@ -224,7 +229,6 @@ public final class ProjectionOverlayService extends Service {
         private final RectF rect = new RectF();
         private Snapshot snapshot;
         private String error;
-        private String liveStatus;
         private String liveStatus;
 
         ProjectionView() {
