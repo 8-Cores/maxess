@@ -2080,3 +2080,23 @@ The default helper path expected by the app is `/data/data/com.termux/files/home
 **What is integrated:** local root process launch + JSONL pipe + schema validation + live diagnostic status.
 
 **What is not yet complete:** the service does not draw live entity boxes. The C helper emits uncomposed Candidate-A points, not verified world-space geometry; the renderer's existing eight-corner contract is intentionally not bypassed. Runtime verification on the phone and a successful CI build are still pending at this record's creation.
+
+
+
+## 2026-12-31 — Android live test made self-contained (implementation; CI/device validation pending)
+
+Corrected the previous Termux-dependent integration. The live test must be launchable entirely from the Android app; Termux is not a runtime prerequisite.
+
+Implemented on `feature/ffth-projection-lab-apk`:
+- The existing `TEST_BLOCKS/th_live_reader_jsonl_probe.c` remains the reader source; it is compiled for `arm64-v8a` by the Android NDK during the Gradle build.
+- The generated executable is embedded in the APK as `assets/th_live_reader_jsonl_probe`; no manual Clang invocation or user-side C compilation is required.
+- MainActivity now labels the action as an integrated Root test and removes the Termux instructions.
+- ProjectionOverlayService extracts the bundled reader, stages it through the Root shell at `/data/local/tmp/ffth_projection_reader`, launches it using `su`, and consumes stdout JSONL through the process pipe. No TCP/LocalSocket endpoint or external sender is used.
+- The overlay now shows PID, dictionary/entity counts, display size, camera pointer, matrix dirty flags, source semantics, and the sampled XYZ/parent values for each entity.
+- Reader output is labelled `WORLD_POSITION_ROOT`, following the established root-Transform position conclusion in the project evidence; parent index is retained for runtime diagnostics.
+
+Build configuration pins NDK `27.2.12479018` and the APK to `arm64-v8a`, matching the target phone userspace and the Termux probe's ioctl ABI.
+
+**Validation boundary:** the first Gradle attempt failed because the Android Gradle Plugin's `sdkComponents.ndkDirectory` accessor could not be instantiated. The build script was changed to use `android.ndkDirectory`; a subsequent CI run is in progress. Do not claim a valid APK until the latest workflow's APK verification and embedded-asset check pass. Root launch, driver access, and live output still require on-device validation.
+
+No new memory offsets or camera chains were introduced. This is an integration/build task reusing the existing probe foundation.
