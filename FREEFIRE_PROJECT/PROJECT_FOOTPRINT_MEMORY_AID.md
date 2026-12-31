@@ -2413,3 +2413,58 @@ Static binary analysis only. This phase corrects the pointer arithmetic model; i
 - Verify the runtime mapping and pointer tag for `0x200237EF` before any runtime dereference.
 
 Static binary analysis only; no runtime pointer validity or coordinate semantics are claimed.
+
+
+### 21.38 Phase 21AL — Deep structural audit of DOCUMENTATION/Resources/examples.txt
+
+**Artifact and method**
+- Audited the complete Library copy of `examples.txt`: 44,767 bytes, 1,039 extracted source lines. It is a concatenation of source fragments (headers, implementation bodies, an offsets table, transform helpers, matrix helpers), not a self-contained build with a verified compiler configuration or provenance.
+- Treat it as a source-level implementation specimen. Repeated constants inside the bundle are not independent binary corroboration.
+
+**A. A meaningful alignment with the TH Player rig**
+- The external offsets fragment declares `Bones::Head = 0x4DC`, `Hip = 0x4E0`, and further node-like members at subsequent offsets.
+- Independently, the TH dump declares `Player+0x4DC` as `ITransformNode`; native `GetHeadTF()` reads this same field and invokes the interface's `get_transform()` method.
+- The interface itself does not guarantee a concrete object's field layout. However, the TH `TransformNode` implementation stores its Unity `Transform` reference at object offset `+0x8`. The example's generic `GetNodePosition` reads `nodeTransform+0x8` before calling its transform helper.
+- This is a real structural convergence: the example's Head offset and its +0x8 node unwrapping assumption are compatible with the independently mapped TH Head ITransformNode / TransformNode design. It is **not** proof that every ITransformNode instance at every listed bone offset is a TransformNode, nor that the remaining bone offsets are correctly named or typed.
+- The example therefore supplies a useful hypothesis for the concrete representation of the Head node, while the interface dispatch remains the authoritative abstraction.
+
+**B. Two incompatible external Transform layouts**
+- The first helper (`namespace Transform`) reads its transform object's matrix reference at `+0x1C` and index at `+0x20`.
+- The second helper (global `GetPosition`) reads index at `+0x24` and matrix reference at `+0x20`.
+- Both then use matrix-list / index-list members at `+0x18` / `+0x1C`, a `0x30` record stride, and a parent-index traversal.
+- Thus the bundle contains two incompatible object-layout interpretations, not merely two stylistic implementations. Their cache policy, bounds checks, maximum traversal depth, and success-return conditions also differ.
+- The shared 0x30-byte record shape (`Vector4 position + Quaternion rotation + Vector4 scale`) is internally consistent with a 48-byte transform record, but does not authenticate either header offset arrangement against this TH build.
+- TH's independently established `Entity` cached Transform, `ITransformNode`, and `LEntity/LTransform` paths are distinct abstractions. The external helper's assumed native Transform hierarchy must not be imported as a verified TH layout.
+
+**C. Strong evidence of a standard managed Dictionary entry-array interpretation**
+- The sample treats the dictionary's `entries` member as an array of 0x10-byte records, skips a 0x10-byte IL2CPP array header, reads the first word as the entry hash/state, and reads the fourth word at record offset `+0xC` as the value reference.
+- This is structurally consistent with a 32-bit managed `Dictionary<TKey,TValue>` entry record (`hashCode`, `next`, `key`, `value`) and an IL2CPP array data start at `+0x10`.
+- This is a credible explanation of the source author's intended traversal format. It does not prove the dictionary base pointer or its owner object is correct in the example's GameContext path.
+
+**D. Game-state owner/base ambiguity remains a major fault line**
+- `GetCurrentGame()` reads the first GameFacade static field, while TH metadata distinguishes static `CurrentGame` at static offset `0x0` from `CurrentMatchGame` at `0x4`.
+- The example then reads `currentGame+0x50` as a match object and `currentGame+0x6C` as the entity dictionary.
+- In the TH dump, `m_Match` at object offset `0x50` and `m_ReplicationEntitis` at `0x6C` are declared on `COW.MatchGame`. The example's base expression is therefore unresolved unless its `currentGame` variable is proven to hold a `MatchGame` instance despite the name and initial static-field selection.
+- Its subsequent `currentMatch+0x8C` and `currentMatch+0x94` reads are further consumer assumptions; field names/status/local-player semantics have not been independently established for the concrete `HGLGCJPLLHH` object.
+- This is not a minor offset typo: it is a type/owner ambiguity that affects the entire downstream state graph.
+
+**E. Camera and matrix assumptions are not source-validated**
+- The example assumes a Player camera-transform member, a follow-camera member, a nested Camera reference, a native pointer read at Camera object `+0x8`, and a 4x4 matrix at `+0xE0`.
+- The `+0x8` read is conceptually compatible with UnityEngine.Object's cached native pointer field, but that does not establish the camera instance, native object layout, or `+0xE0` meaning.
+- TH metadata establishes Camera view/projection APIs and the mode-selected `CameraControllerBase` architecture. It does not establish this example's raw camera chain or prove that the matrix read at `+0xE0` is a combined view-projection matrix.
+- The included `Matrix4x4::Transform` uses a row-vector-style expression; the inverse routine uses a conventional flattened 4x4 inverse. The actual W2S implementation is external to this bundle (only wrappers are shown), so matrix memory order, multiplication convention, clip-space depth, and screen origin cannot be validated from this file.
+- Its `ScreenToWorld` helper hardcodes NDC z=1, unprojects through the inverse matrix, normalizes a ray from a separately supplied camera position, and applies the requested depth along that ray. This is only meaningful if the supplied matrix and camera origin share the assumed projection convention; neither input is established by the example.
+
+**F. Internal timing and cache contradictions**
+- `ENTITY_CACHE_TIMEOUT = 0.016f` is commented as 60 ms, but numerically represents 16 ms.
+- The entity refresh gate, 15 ms transform cache in one helper, 50 ms post-processing expiry, and 150 ms stale sweep in the alternate branch express different freshness windows. The two cleanup policies are not equivalent.
+- The source contains no proof that these values correspond to the game's replication cadence or transform update cadence.
+
+**Synthesis**
+- The most valuable new lead is the Head-node convergence: example `Bones::Head=0x4DC` ↔ TH `Player+0x4DC : ITransformNode` ↔ native `GetHeadTF()` ↔ `TransformNode` backing Transform at `+0x8`. This is a strong structural correlation, with concrete-instance caveat.
+- The most important negative result is the duplicated, incompatible Transform object layouts. The example cannot be treated as a single internally consistent reference implementation.
+- The dictionary entry layout is structurally plausible, but the GameFacade/MatchGame owner mismatch prevents accepting its overall entity traversal as validated.
+- The camera chain and matrix conventions remain external assumptions, not TH facts.
+- No new runtime coordinates, projection correctness, box dimensions, or live camera values are claimed.
+
+This phase is a static source/metadata cross-audit only. It deliberately does not convert unrelated gameplay-manipulation fragments into operational instructions.
