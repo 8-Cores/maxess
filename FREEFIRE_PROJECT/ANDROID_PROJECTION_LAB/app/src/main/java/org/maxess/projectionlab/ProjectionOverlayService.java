@@ -158,7 +158,7 @@ public final class ProjectionOverlayService extends Service {
         in.readFully(header);
         ByteBuffer b = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         int magic = b.getInt();
-        int version = Short.toUnsignedInt(b.getShort());
+        int version = (b.getShort() & 0xFFFF);
         int headerBytes = Short.toUnsignedInt(b.getShort());
         int status = b.getInt();
         int pid = b.getInt();
@@ -166,7 +166,7 @@ public final class ProjectionOverlayService extends Service {
         int dictionaryCount = b.getInt();
         int width = b.getInt();
         int height = b.getInt();
-        int viewDirty = Byte.toUnsignedInt(b.get());
+        int viewDirty = (b.get() & 0xFF);
         int projectionDirty = Byte.toUnsignedInt(b.get());
         b.getShort();
         if (magic != FRAME_MAGIC || version != 1 || headerBytes != FRAME_HEADER_BYTES)
