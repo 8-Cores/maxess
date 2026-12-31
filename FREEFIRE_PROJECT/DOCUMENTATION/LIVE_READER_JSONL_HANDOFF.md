@@ -42,4 +42,6 @@ Failure records use `ok:false` and a short `error` code. Diagnostic messages fro
 
 ## Next integration
 
-The Android foreground service should launch this binary with root privileges using a child-process pipe, consume stdout line-by-line, validate every JSON record, and update its renderer on the UI thread. Do not add a network socket or external telemetry producer. Keep the existing offline snapshot mode available as a separate test path.
+This integration is now implemented in `ProjectionOverlayService`: it launches the helper with `su -c "exec ..."`, drains stderr separately, parses stdout JSONL, validates the matrix/viewport/display array lengths and the explicit `UNCOMPOSED_CANDIDATE_A` semantics marker, then updates a diagnostic status strip on the UI thread. The MainActivity exposes a separate live-reader action, and Stop/service destruction terminate the helper. The offline snapshot path remains separate. No network socket or external telemetry producer is used.
+
+The app currently verifies the live acquisition pipe and displays PID/entity count/dirty flags only. It intentionally does not draw live boxes. Device-side Termux compilation/runtime and CI build are still required; world-space box anchors and coherent camera freshness remain unresolved.
