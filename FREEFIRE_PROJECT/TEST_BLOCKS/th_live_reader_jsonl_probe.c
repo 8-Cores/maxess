@@ -136,7 +136,7 @@ static int module_base(const char *name, uintptr_t *base) {
         return 0;
     }
     *base = q.base;
-    printf("MODULE_BASE_%s,0x%08" PRIxPTR "\n", name, *base);
+    fprintf(stderr, "MODULE_BASE_%s,0x%08" PRIxPTR "\n", name, *base);
     return 1;
 }
 static pid_t find_pid(void) {
