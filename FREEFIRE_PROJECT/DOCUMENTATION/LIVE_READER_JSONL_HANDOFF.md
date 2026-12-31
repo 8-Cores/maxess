@@ -1,47 +1,31 @@
-# Live reader JSONL handoff
+# Live reader binary handoff
 
-## Purpose
+## Current integration
 
-`th_live_reader_jsonl_probe.c` is the first continuous acquisition stage for the Android projection lab. It reuses the exact driver, process-discovery, module-resolution, replication-dictionary, Transform, and camera-reading routines from the established manual W2S probe.
+The Android Projection Lab now uses a single in-app ARM64 reader and a binary stdout protocol. The native reader is built by Gradle/NDK from TEST_BLOCKS/th_live_reader_binary_probe.c, staged from APK assets, launched with Root, and consumed directly by ProjectionOverlayService.
 
-It is **not** yet the Android overlay integration and it does **not** claim valid player boxes. Its output is a stream of diagnostic samples.
+No JSON/JSONL parsing, offline JSON snapshot picker, TCP listener, Termux compiler, or external telemetry producer remains in the APK path.
 
-## Build and run in Termux
+## Binary protocol v1
 
-Assuming the repository is checked out at `$HOME/8-Cores/maxess`:
+All values are little-endian:
+- Frame header: 180 bytes. Magic 0x48544646 (FFTH), version 1, header size, status, PID, camera pointer, dictionary count, display dimensions, dirty bytes, View[16], Projection[16], viewport[4], entity count.
+- Entity record: 40 bytes. Dictionary index, flags, root XYZ, effective height, radius, and center XYZ.
+- A non-zero status frame contains only the header.
 
-```sh
-mkdir -p "$HOME/ffth_camera"
-clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
-  "$HOME/8-Cores/maxess/FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c" \
-  -o "$HOME/ffth_camera/th_live_reader_jsonl_probe" -lm
-su -c "$HOME/ffth_camera/th_live_reader_jsonl_probe"
-```
+The C source has compile-time size assertions for both structures. Java validates magic/version/header length, status, entity count, and finite camera/entity values.
 
-The process emits one JSON object per line, approximately four times per second. Stop it with Ctrl+C.
+## Bounds acquisition
 
-## JSONL contract
+The reader uses the established read-only replication traversal and samples controller data per replicated PlayerNetwork:
+- Legacy CharacterController wrapper: Player +0x388; cached native pointer: wrapper +0x08.
+- Native height: +0x64; radius: +0x68; center XYZ: +0x6C/+0x70/+0x74.
+- When Player +0xB10 override is active, effective height and center-Y come from Player +0xB14 and +0xB18.
+- Requires valid UMA local/teammate flags, excludes local and teammates, and omits records with both height and radius <=0.02 (observed death/despawn collapse).
+- PhysicalCCT mode is skipped rather than assigned invented center data.
 
-Successful sample fields:
-- `ok`, `pid`, `camera`, `dictionary_count`
-- `view[16]`, `projection[16]`
-- `viewport[4]`, `display[2]`
-- `view_dirty`, `projection_dirty`
-- `entities[]`: `dictionary_index`, `xyz[3]`, `parent_index`
-- `xyz_semantics = "UNCOMPOSED_CANDIDATE_A"`
+The Java service builds an upright controller envelope using each entity's own center/height/radius, projects its eight corners with the captured camera matrices and viewport, then computes the 2D rectangle. This is a controller-derived envelope, not a skinned-mesh silhouette. The reader cadence is approximately 30 Hz.
 
-Failure records use `ok:false` and a short `error` code. Diagnostic messages from the driver/module lookup go to stderr; stdout remains machine-readable JSONL.
+## Verification status
 
-## Evidence boundary
-
-- The helper re-resolves PID and module bases each sample; it does not cache addresses across process restarts.
-- Entity XYZ is still the uncomposed Candidate-A record position. The parent index is included as raw context, not interpreted as a world-space guarantee.
-- Camera matrices are raw cache reads. Dirty flags are reported but not treated as proof of freshness.
-- No eight-corner geometry is fabricated. No box is drawn by this helper.
-- The helper is read-only: no engine calls, writes, hooks, or patches.
-
-## Next integration
-
-This integration is now implemented in `ProjectionOverlayService`: it launches the helper with `su -c "exec ..."`, drains stderr separately, parses stdout JSONL, validates the matrix/viewport/display array lengths and the explicit `UNCOMPOSED_CANDIDATE_A` semantics marker, then updates a diagnostic status strip on the UI thread. The MainActivity exposes a separate live-reader action, and Stop/service destruction terminate the helper. The offline snapshot path remains separate. No network socket or external telemetry producer is used.
-
-The app currently verifies the live acquisition pipe and displays PID/entity count/dirty flags only. It intentionally does not draw live boxes. Device-side Termux compilation/runtime and CI build are still required; world-space box anchors and coherent camera freshness remain unresolved.
+Source integration has been committed, but compilation, APK packaging, and on-device runtime validation must be confirmed by the GitHub Actions result and a device test. Do not interpret a successful build as proof that every target entity exposes valid legacy controller data or that the projected envelope matches the rendered mesh.
