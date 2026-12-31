@@ -2520,3 +2520,37 @@ This phase is a static source/metadata cross-audit only. It deliberately does no
 - No metre-scale dimensions, runtime coordinates, or final box extents are claimed.
 
 Static binary and metadata analysis only. This phase does not assert runtime pointer values or live geometry measurements.
+
+
+### 21.42 Phase 21AP — Resolve interface proxies and isolate canonical Player bounding-list implementation (2026-12-31)
+
+**Interface and proxy audit**
+- `ONIFEDDFOOH` (TypeDefIndex 36863) declares `List<Vector3> GetBoundingBoxList()` as interface Slot 0.
+- Implementers identified in the dump: `Player` (TypeDefIndex 34147), `GDKBIHNOKBH` (TypeDefIndex 36919), and `KDDNKHOINLM` (TypeDefIndex 37307).
+- Native `GDKBIHNOKBH.GetBoundingBoxList()` (RVA `0x0789F498`) obtains a Player through `MCHGABNILJF()` (RVA `0x078946D4`) and delegates to `Player.GetBoundingBoxList()` at RVA `0x06867050`.
+- Native `KDDNKHOINLM.GetBoundingBoxList()` (RVA `0x07A104C4`) obtains a Player through `PCAPGAHKCOE()` (RVA `0x07A071A4`), which returns the Player reference held at proxy object offset `+0x58`, then delegates to the same Player implementation at `0x06867050`.
+- Therefore neither proxy supplies an independent bounding-list algorithm. The canonical implementation for the investigated path is `Player.GetBoundingBoxList()`.
+- `KDDNKHOINLM` static Vector3 fields `PBIBJDOBKCC` and `LKNGAJLJLJF` (static offsets `0x0` and `0xC`) are not demonstrated to be the source of Player's first two returned vectors. The proxy delegation invalidates the earlier unsupported inference that those fields explain the Player list.
+
+**Canonical Player implementation — four append sources**
+- `Player.GetBoundingBoxList()` (RVA `0x06867050`) caches its `List<Vector3>` at Player object offset `+0xB70`.
+- Native disassembly shows four Vector3 append paths:
+  1. First metadata-usage-backed source: resolved object/member chain ending in a three-float read. Its usage token is `0x2002AC99`, TypeInfo usage, decoded index `0x1564C`.
+  2. Second metadata-usage-backed source: a distinct MethodRef usage chain ending in a three-float read. Its token is `0xC0040739`, MethodRef usage, decoded index `0x2039C`.
+  3. A virtual call through Player class pair `+0x808/+0x80C`, proven Slot 238 using the independently derived Player vtable base `+0x98`; this is `GetCharacterControllerTopPosition()` (RVA `0x0684BE0C`).
+  4. A transform-position path reading Player `+0x4DC`, the Head `ITransformNode` established by `GetHeadTF()` (RVA `0x0684B330`, Slot 231).
+- The third source is confirmed as the CharacterController-top accessor. The fourth is a high-confidence Head Transform position path. The first two remain unresolved at the managed-entity and semantic levels.
+- The `+0x5C` dereference in the first and second paths must not be assigned one shared meaning: the first token is TypeInfo and the second is MethodRef, so their resolved runtime structures may differ.
+
+**Interpretation boundary**
+- Four returned Vector3 values are established; eight AABB corners, min/max pairs, a complete bounds representation, and coordinate-frame semantics are not.
+- Do not infer that the list's method name means its elements are AABB corners.
+- Do not use the proxy's two static vectors as the Player vectors without a separate native data-flow proof.
+
+**Next narrow static task**
+- Resolve TypeInfo usage index `0x1564C` through `Il2CppMetadataRegistration.types[]`.
+- Resolve MethodRef usage index `0x2039C` through the matching IL2CPP method-spec / method-reference registration path.
+- Only after those mappings, inspect each resolved runtime structure's `+0x5C` access and identify the corresponding managed type/member. Keep static-field and MethodInfo layouts separate.
+- Until those mappings are demonstrated, vector 1 and vector 2 remain semantically unresolved.
+
+Static metadata and native-disassembly analysis only. No runtime pointer dereference or geometric-bound claim is added by this phase.
