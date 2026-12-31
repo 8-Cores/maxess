@@ -1,8 +1,7 @@
-name: FFTH Driver Validator APK
+name: FFTH 2D Box Renderer Lab APK
 on:
   push:
     branches: [ "feature/ffth-projection-lab-apk" ]
-    tags: [ "projection-lab-v*" ]
     paths:
       - "FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/**"
       - ".github/workflows/ffth-projection-lab.yml"
@@ -31,20 +30,20 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-      - name: Install SDK and native toolchain
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build debug APK
         working-directory: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB
         run: gradle --no-daemon assembleDebug
-      - name: Verify both native self-test binaries are packaged
+      - name: Verify APK
         working-directory: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          unzip -l "$APK" | grep -F "lib/armeabi-v7a/libffth_driver_selftest.so"
-          unzip -l "$APK" | grep -F "lib/arm64-v8a/libffth_driver_selftest.so"
+          test -s "$APK"
+          unzip -t "$APK"
       - uses: actions/upload-artifact@v4
         with:
-          name: ffth-driver-validator-debug-apk
+          name: ffth-2d-box-renderer-lab-debug-apk
           path: FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
