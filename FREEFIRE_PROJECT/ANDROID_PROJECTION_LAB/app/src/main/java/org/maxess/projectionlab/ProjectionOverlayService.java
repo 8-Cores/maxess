@@ -146,44 +146,15 @@ public final class ProjectionOverlayService extends Service {
                                 postLiveStatus("ROOT READER: " + error);
                                 continue;
                             }
-                            JSONArray view = sample.getJSONArray("view");
-                            JSONArray projection = sample.getJSONArray("projection");
-                            JSONArray viewport = sample.getJSONArray("viewport");
-                            JSONArray display = sample.getJSONArray("display");
-                            JSONArray entities = sample.getJSONArray("entities");
-                            if (!"WORLD_POSITION_ROOT".equals(
-                                    sample.optString("xyz_semantics", ""))) {
-                                postLiveStatus("ROOT READER: UNKNOWN XYZ SEMANTICS");
-                                continue;
-                            }
-                            if (view.length() != 16 || projection.length() != 16 ||
-                                    viewport.length() != 4 || display.length() != 2) {
-                                postLiveStatus("ROOT READER: INVALID_SAMPLE_SCHEMA");
-                                continue;
-                            }
+                            Snapshot liveFrame = Snapshot.parseLive(sample);
                             int dirty = sample.optInt("view_dirty", -1);
                             int pDirty = sample.optInt("projection_dirty", -1);
-                            StringBuilder state = new StringBuilder();
-                            state.append("LIVE READ  PID ").append(sample.optInt("pid"))
-                                    .append("  ENTITIES ").append(entities.length())
-                                    .append("  DICT ").append(sample.optInt("dictionary_count"))
-                                    .append("\nDISPLAY ").append(display.getInt(0)).append(" x ")
-                                    .append(display.getInt(1)).append("  CAMERA 0x")
-                                    .append(Long.toHexString(sample.optLong("camera")))
-                                    .append("\nVIEW DIRTY ").append(dirty)
-                                    .append("  PROJECTION DIRTY ").append(pDirty)
-                                    .append("  SOURCE ").append(sample.optString("xyz_semantics"));
-                            for (int i = 0; i < entities.length(); i++) {
-                                JSONObject entity = entities.getJSONObject(i);
-                                JSONArray xyz = entity.getJSONArray("xyz");
-                                if (xyz.length() != 3) continue;
-                                state.append("\n#").append(entity.optInt("dictionary_index"))
-                                        .append("  X ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(0)))
-                                        .append("  Y ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(1)))
-                                        .append("  Z ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(2)))
-                                        .append("  P ").append(entity.optInt("parent_index", -999));
-                            }
-                            postLiveStatus(state.toString());
+                            String state = "LIVE BOX TEST  PID " + sample.optInt("pid") +
+                                    "  BOXES " + liveFrame.entities.size() +
+                                    "  DICT " + sample.optInt("dictionary_count") +
+                                    "\\nBOUNDS: PROVISIONAL TEST DIMENSIONS" +
+                                    "  VIEW DIRTY " + dirty + "  PROJ DIRTY " + pDirty;
+                            postLiveFrame(liveFrame, state);
                         } catch (Exception parseError) {
                             postLiveStatus("ROOT READER: JSON_PARSE_ERROR");
                         }
@@ -230,6 +201,12 @@ public final class ProjectionOverlayService extends Service {
     private void postLiveStatus(String value) {
         mainHandler.post(() -> {
             if (overlay != null) overlay.setLiveStatus(value);
+        });
+    }
+
+    private void postLiveFrame(Snapshot frame, String value) {
+        mainHandler.post(() -> {
+            if (overlay != null) overlay.setLiveFrame(frame, value);
         });
     }
 
@@ -297,6 +274,12 @@ public final class ProjectionOverlayService extends Service {
         void setSnapshot(Snapshot s) { snapshot = s; error = null; liveStatus = null; postInvalidate(); }
         void setError(String e) { error = e == null ? "invalid snapshot" : e; liveStatus = null; postInvalidate(); }
         void setLiveStatus(String value) { liveStatus = value; snapshot = null; error = null; postInvalidate(); }
+        void setLiveFrame(Snapshot value, String status) {
+            snapshot = value;
+            liveStatus = status;
+            error = null;
+            postInvalidate();
+        }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -304,12 +287,9 @@ public final class ProjectionOverlayService extends Service {
                 status(canvas, "SNAPSHOT ERROR: " + error, Color.RED);
                 return;
             }
-            if (liveStatus != null) {
-                status(canvas, liveStatus, 0xFFBDE8CE);
-                return;
-            }
             if (snapshot == null) {
-                status(canvas, "WAITING FOR SNAPSHOT", Color.YELLOW);
+                status(canvas, liveStatus == null ? "WAITING FOR SNAPSHOT" : liveStatus,
+                        liveStatus == null ? Color.YELLOW : 0xFFBDE8CE);
                 return;
             }
             canvas.save();
@@ -336,8 +316,9 @@ public final class ProjectionOverlayService extends Service {
                 count++;
             }
             canvas.restore();
-            status(canvas, "MATRIX SNAPSHOT | boxes " + count + "/" +
-                    snapshot.entities.size(), 0xFFBDE8CE);
+            status(canvas, liveStatus != null ? liveStatus :
+                    ("MATRIX SNAPSHOT | boxes " + count + "/" + snapshot.entities.size()),
+                    0xFFBDE8CE);
         }
 
         private float[] projectBounds(float[][] corners, Snapshot s) {
@@ -393,6 +374,44 @@ public final class ProjectionOverlayService extends Service {
         Snapshot(float[] v, float[] p, float[] r, int w, int h, List<Entity> e) {
             view=v; projection=p; viewport=r; width=w; height=h; entities=e;
         }
+        /*
+         * Live reader supplies a root XYZ anchor, not measured collider bounds.
+         * These dimensions are deliberately provisional test geometry and are
+         * isolated here so they can be replaced by measured entity bounds.
+         */
+        static Snapshot parseLive(JSONObject root) throws Exception {
+            if (!"WORLD_POSITION_ROOT".equals(root.optString("xyz_semantics", "")))
+                throw new IllegalArgumentException("unknown XYZ semantics");
+            float[] view = floats(root.getJSONArray("view"), 16, "view");
+            float[] proj = floats(root.getJSONArray("projection"), 16, "projection");
+            float[] vp = floats(root.getJSONArray("viewport"), 4, "viewport");
+            JSONArray display = root.getJSONArray("display");
+            if (display.length() != 2) throw new IllegalArgumentException("display needs [width,height]");
+            int w = display.getInt(0), h = display.getInt(1);
+            if (w <= 0 || h <= 0 || vp[2] <= 0f || vp[3] <= 0f)
+                throw new IllegalArgumentException("invalid display or viewport");
+            JSONArray src = root.getJSONArray("entities");
+            if (src.length() > 128) throw new IllegalArgumentException("entity limit is 128");
+            final float halfWidth = 0.24f;
+            final float halfDepth = 0.24f;
+            final float testHeight = 1.70f;
+            List<Entity> entities = new ArrayList<>();
+            for (int i = 0; i < src.length(); i++) {
+                JSONObject item = src.getJSONObject(i);
+                float[] p = floats(item.getJSONArray("xyz"), 3, "entity xyz");
+                float x = p[0], y = p[1], z = p[2];
+                float[][] corners = new float[][] {
+                    {x-halfWidth,y,z-halfDepth}, {x+halfWidth,y,z-halfDepth},
+                    {x+halfWidth,y,z+halfDepth}, {x-halfWidth,y,z+halfDepth},
+                    {x-halfWidth,y+testHeight,z-halfDepth}, {x+halfWidth,y+testHeight,z-halfDepth},
+                    {x+halfWidth,y+testHeight,z+halfDepth}, {x-halfWidth,y+testHeight,z+halfDepth}
+                };
+                entities.add(new Entity("#" + item.optInt("dictionary_index"),
+                        "TEST BOUNDS", Color.rgb(70, 220, 150), corners));
+            }
+            return new Snapshot(view, proj, vp, w, h, entities);
+        }
+
         static Snapshot parse(String text) throws Exception {
             if (text == null || text.isEmpty()) throw new IllegalArgumentException("empty JSON");
             JSONObject root = new JSONObject(text);
