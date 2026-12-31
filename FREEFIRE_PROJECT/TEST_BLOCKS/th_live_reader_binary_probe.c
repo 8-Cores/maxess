@@ -1,21 +1,11 @@
-/* Generated from the established th_manual_w2s_candidate_probe.c read path. */
 /*
- * th_manual_w2s_candidate_probe.c
- * Read-only integrated spatial probe for com.dts.freefireth (ARM32/ELF32).
- *
- * Reuses the established MatchGame.m_ReplicationEntitis traversal and the
- * unaligned IL2CPP class-name string handling. It does NOT invoke Unity code.
- *
- * IMPORTANT:
- * Candidate-A root Transform XYZ is emitted using the established world-position semantics; raw parent index remains available as a runtime diagnostic.
- * Screen coordinates are diagnostic candidates until parent composition and
- * world-space semantics are independently closed.
- *
- * Termux:
- *   clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
- *     "$HOME/ffth_camera/th_manual_w2s_candidate_probe.c" \
- *     -o "$HOME/ffth_camera/th_manual_w2s_candidate_probe" -lm
- *   su -c "$HOME/ffth_camera/th_manual_w2s_candidate_probe"
+ * Read-only continuous binary reader for the Android Projection Lab.
+ * Target: com.dts.freefireth (ARM32/ELF32); reader ABI: Android ARM64.
+ * Reuses the established replication dictionary, Transform root-position,
+ * and camera acquisition paths. No Unity calls, writes, hooks, or patches.
+ * Emits a versioned little-endian binary frame with per-entity legacy
+ * CharacterController dimensions. The Java service owns projection and
+ * 2D rectangle construction.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -115,8 +105,6 @@ typedef struct {
 #define FRAME_CONTEXT_FAILED 3u
 #define FRAME_CAMERA_INVALID 4u
 #define MAX_WIRE_ENTITIES 128u
-#define FLAG_LOCAL 1u
-#define FLAG_TEAMMATE 2u
 #define FLAG_BOUNDS_VALID 4u
 
 typedef struct PACKED {
@@ -338,64 +326,6 @@ static int resolve_camera(uintptr_t unity, uint32_t match,
         !ru32((uintptr_t)display+DISPLAY_WIDTH,width) ||
         !ru32((uintptr_t)display+DISPLAY_HEIGHT,height)) return 0;
     return *width>0 && *height>0;
-}
-static void mul4(const float m[16], const float v[4], float o[4]) {
-    for (int r=0;r<4;r++)
-        o[r]=m[r]*v[0]+m[4+r]*v[1]+m[8+r]*v[2]+m[12+r]*v[3];
-}
-static int get_candidate_xyz(uint32_t player, float xyz[3],
-                             int32_t *parent_index) {
-    uint32_t managed=0,native=0,hier=0,index=0,ml=0,pa=0;
-    if (!ru32((uintptr_t)player+PLAYER_TRANSFORM,&managed) ||
-        !object_ptr(managed) ||
-        !ru32((uintptr_t)managed+MANAGED_NATIVE,&native) ||
-        !object_ptr(native) ||
-        !ru32((uintptr_t)native+NATIVE_HIERARCHY,&hier) ||
-        !object_ptr(hier) ||
-        !ru32((uintptr_t)native+NATIVE_INDEX,&index) ||
-        !ru32((uintptr_t)hier+HIERARCHY_MATRIX_LIST,&ml) ||
-        !object_ptr(ml) ||
-        !ru32((uintptr_t)hier+HIERARCHY_PARENT_LIST,&pa) ||
-        !object_ptr(pa) || index>=8192u) return 0;
-    uint64_t rec=(uint64_t)ml+(uint64_t)index*RECORD_STRIDE;
-    uint64_t par=(uint64_t)pa+(uint64_t)index*4u;
-    uint32_t pi=0;
-    if (rec>UINT32_MAX || par>UINT32_MAX ||
-        !rf32((uintptr_t)rec+0x00,&xyz[0]) ||
-        !rf32((uintptr_t)rec+0x04,&xyz[1]) ||
-        !rf32((uintptr_t)rec+0x08,&xyz[2]) ||
-        !ru32((uintptr_t)par,&pi)) return 0;
-    *parent_index=(int32_t)pi;
-    return isfinite(xyz[0]) && isfinite(xyz[1]) && isfinite(xyz[2]);
-}
-static void project_candidate(const float xyz[3], const float view[16],
-                              const float proj[16], const float rect[4],
-                              uint32_t dw, uint32_t dh) {
-    float p[4]={xyz[0],xyz[1],xyz[2],1.0f}, v[4], c[4];
-    mul4(view,p,v); mul4(proj,v,c);
-    printf("VIEW_XYZ,%.6f,%.6f,%.6f\n",v[0],v[1],v[2]);
-    printf("CLIP,%.6f,%.6f,%.6f,%.6f\n",c[0],c[1],c[2],c[3]);
-    if (!isfinite(c[0]) || !isfinite(c[1]) ||
-        !isfinite(c[3]) || c[3]<=0.000001f) {
-        printf("W2S_STATUS,BEHIND_OR_INVALID_CLIP_W\n"); return;
-    }
-    float nx=c[0]/c[3], ny=c[1]/c[3];
-    float pixel_x=rect[0]*(float)dw;
-    float pixel_y=rect[1]*(float)dh;
-    float pixel_w=rect[2]*(float)dw;
-    float pixel_h=rect[3]*(float)dh;
-    float sx=pixel_x+(nx+1.0f)*0.5f*pixel_w;
-    float sy_bottom=pixel_y+(ny+1.0f)*0.5f*pixel_h;
-    float sy_top=(float)dh-sy_bottom;
-    if (!isfinite(sx)||!isfinite(sy_top)) {
-        printf("W2S_STATUS,NONFINITE_SCREEN_COORDINATE\n"); return;
-    }
-    printf("NDC,%.6f,%.6f\n",nx,ny);
-    printf("SCREEN_XY_TOP_LEFT,%.3f,%.3f\n",sx,sy_top);
-    printf("INSIDE_VIEWPORT,%s\n",
-        sx>=pixel_x && sx<=pixel_x+pixel_w &&
-        sy_bottom>=pixel_y && sy_bottom<=pixel_y+pixel_h ? "YES":"NO");
-    printf("W2S_STATUS,CANDIDATE_ONLY_UNCOMPOSED_XYZ\n");
 }
 int main(void) {
     for (;;) {
