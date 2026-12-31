@@ -2033,3 +2033,32 @@ Next action: user downloads the committed source to `$HOME/ffth_camera`, compile
 The temporary loopback TCP receiver experiment was the wrong integration boundary and has been removed from the Android lab branch. Do not use a socket listener or external telemetry sender as the data source. The intended acquisition path is the existing read-only /dev/phmeop driver interface (OP_READ_MEM=0x801, OP_MODULE_BASE=0x803) and the already mapped com.dts.freefireth runtime structures. Existing C probes remain the source of truth for driver setup, current PID/module resolution, exact-size reads, replication dictionary traversal, and camera/Transform sampling.
 
 The Android app still contains the matrix-based renderer and offline snapshot input, but no direct driver reader has yet been integrated. The next implementation must bridge a root-run native reader/helper to the Android service, reusing the established C probe logic. Do not claim live rendering until the reader produces validated entity world-space anchors and coherent camera matrices. In particular, Candidate-A Transform XYZ remains uncomposed diagnostic data; do not turn it into 3D box corners by assumption.
+
+
+## 2026-12-31 — Continuous read-only reader foundation
+
+Added `TEST_BLOCKS/th_live_reader_jsonl_probe.c`, derived directly from the established `th_manual_w2s_candidate_probe.c` acquisition path rather than creating a new memory/driver implementation.
+
+The helper continuously:
+- discovers the current `com.dts.freefireth` PID;
+- opens `/dev/phmeop` and uses the existing `OP_READ_MEM=0x801` and `OP_MODULE_BASE=0x803` ABI;
+- resolves current `libil2cpp.so` and `libunity.so` bases on each sample;
+- traverses the established MatchGame replication dictionary and PlayerNetwork class-name chain (including unaligned string-pointer handling);
+- captures the existing native Camera View/Projection matrices, Camera.rect, display dimensions, and dirty bytes;
+- emits one JSON object per line at approximately 4 Hz, containing camera data and each readable Candidate-A XYZ plus its raw parent index.
+
+The JSON field `xyz_semantics` is explicitly `UNCOMPOSED_CANDIDATE_A`. This reader does not invent world-space corners, does not label entities as enemies, does not call Unity methods, and performs no writes, hooks, or patches. It is a continuous acquisition/transport foundation only; the Android service has not yet been wired to launch it or consume its JSONL stream.
+
+Termux build/run:
+```sh
+mkdir -p "$HOME/ffth_camera"
+clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
+  "$HOME/8-Cores/maxess/FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c" \
+  -o "$HOME/ffth_camera/th_live_reader_jsonl_probe" -lm
+su -c "$HOME/ffth_camera/th_live_reader_jsonl_probe"
+```
+(Adjust only the repository checkout path if it differs.) Stop with Ctrl+C.
+
+CI now syntax-checks this C source on every relevant branch change before building the Android APK. A host syntax check does not replace an on-device Termux build/runtime test; the ioctl ABI must still be verified on the target ARM64 userspace.
+
+Next implementation step: connect the Android foreground service to this root-launched helper through the process stdin/stdout pipe (not a TCP port), parse the JSONL records, and render only diagnostic data until valid entity box anchors are established.
