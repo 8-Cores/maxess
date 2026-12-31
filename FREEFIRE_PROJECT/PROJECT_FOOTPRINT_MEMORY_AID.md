@@ -2672,3 +2672,16 @@ Static evidence only. No runtime static-storage contents or geometric extents ar
 - The method name GetBoundingBoxList() is insufficient evidence of a complete AABB. Any box convention must be established by the caller or by another bounds source; do not synthesize missing extents from this four-element list.
 
 Static binary/metadata evidence only. The actual runtime bytes of zeroVector, the caller's geometric interpretation, and final box extents have not been runtime-validated.
+
+
+### 21.46 Phase 21AT — Direct native branch-reference audit for GetBoundingBoxList (2026-12-31)
+
+- Scanned ARM branch instructions across the executable .text range for direct B/BL targets equal to Player.GetBoundingBoxList() RVA 0x06867050.
+- Exactly two direct tail-branch references were found:
+  - 0x0789F510 → 0x06867050, inside the GDKBIHNOKBH proxy implementation.
+  - 0x07A1053C → 0x06867050, inside the KDDNKHOINLM proxy implementation.
+- No additional direct B/BL references to the canonical Player method were found in the scanned .text range. This does not exclude indirect virtual/interface dispatch or address references not encoded as direct ARM branches.
+- Consequently, the direct native-reference audit confirms the two known proxy routes but does not identify the higher-level consumer that interprets the returned List<Vector3>. The next useful static task is to trace interface Slot 0 dispatch / relevant call-site metadata, rather than assume that the list itself defines a box.
+- The same branch scan found two direct calls to Player.GetCharacterControllerTopPosition() (RVA 0x0684BE0C), at 0x0791079C and 0x07913524. Their callers should be inspected only if they materially clarify how the top-position value is consumed.
+
+Static executable-section cross-reference scan only; indirect dispatch and runtime consumers remain unresolved.
