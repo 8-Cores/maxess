@@ -39,3 +39,10 @@ clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
 Grant the app root access in KernelSU when prompted, then use the live-reader action. The app expects the default Termux path `/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe`.
 
 **Current limitation:** live mode verifies and reports PID, entity count, and camera dirty flags. It deliberately does not draw boxes: Candidate-A XYZ is still uncomposed, and no validated upper/lower box anchors exist. Offline JSON snapshots remain available for renderer tests.
+
+
+## Fully in-app live reader
+
+The ARM64 native reader source is maintained at `../TEST_BLOCKS/th_live_reader_jsonl_probe.c` and compiled by the Android Gradle build with the Android NDK. The resulting executable is embedded as an APK asset, copied by the app into its private files directory, then staged by the Root shell into `/data/local/tmp` and launched directly. The service consumes JSONL through the child process stdout pipe.
+
+**No Termux, on-device compiler, manual C build, TCP port, or external telemetry producer is required.** The only external prerequisite is granting the app Root access through the installed root manager. The app is currently ARM64-only to match the target device/userspace and the existing driver ioctl ABI.
