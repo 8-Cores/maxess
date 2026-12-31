@@ -19,6 +19,10 @@ import android.view.WindowManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,7 +41,7 @@ public final class ProjectionOverlayService extends Service {
     private volatile Process readerProcess;
     private Thread readerThread;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private static final String READER_PATH = "/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe";
+    private static final String ROOT_READER_PATH = "/data/local/tmp/ffth_projection_reader";
 
     @Override public void onCreate() {
         super.onCreate();
@@ -102,7 +106,11 @@ public final class ProjectionOverlayService extends Service {
         liveRunning = true;
         readerThread = new Thread(() -> {
             try {
-                Process p = new ProcessBuilder("su", "-c", "exec " + READER_PATH).start();
+                File bundledReader = stageBundledReader();
+                String rootCommand = "cp " + bundledReader.getAbsolutePath() +
+                        " " + ROOT_READER_PATH + " && chmod 700 " + ROOT_READER_PATH +
+                        " && exec " + ROOT_READER_PATH;
+                Process p = new ProcessBuilder("su", "-c", rootCommand).start();
                 readerProcess = p;
                 Thread stderrDrainer = new Thread(() -> {
                     try (BufferedReader err = new BufferedReader(
@@ -168,6 +176,20 @@ public final class ProjectionOverlayService extends Service {
         readerThread.start();
     }
 
+    private File stageBundledReader() throws IOException {
+        File staged = new File(getFilesDir(), "th_live_reader_jsonl_probe");
+        try (InputStream in = getAssets().open("th_live_reader_jsonl_probe");
+             FileOutputStream out = new FileOutputStream(staged, false)) {
+            byte[] buffer = new byte[16384];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            out.getFD().sync();
+        }
+        if (!staged.setReadable(true, true) || !staged.setExecutable(true, true))
+            throw new IOException("cannot stage bundled native reader");
+        return staged;
+    }
+
     private void postLiveStatus(String value) {
         mainHandler.post(() -> {
             if (overlay != null) overlay.setLiveStatus(value);
@@ -189,7 +211,7 @@ public final class ProjectionOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentTitle("Projection Overlay")
-                .setContentText("Root reader and offline snapshot renderer")
+                .setContentText("Bundled ARM64 root reader and offline snapshot renderer")
                 .setOngoing(true).build();
     }
 
