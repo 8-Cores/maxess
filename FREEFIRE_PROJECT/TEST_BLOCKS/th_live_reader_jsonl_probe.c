@@ -306,7 +306,7 @@ int main(void) {
     /*
      * Continuous read-only diagnostic stream.
      * One JSON object per line; intended for a root-launched local consumer.
-     * Candidate-A XYZ is intentionally labelled uncomposed.
+     * Candidate-A root Transform XYZ is emitted as the established world-position value; raw parent index is retained as a runtime diagnostic.
      */
     for (;;) {
         target_pid = find_pid();
