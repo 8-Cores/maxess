@@ -211,8 +211,9 @@ public final class ProjectionOverlayService extends Service {
 
     private static Entity makeEntity(int index, float x, float y, float z,
             float height, float radius) {
-        /* Matches Player.GetCharacterControllerTopPosition in this Legacy-CCT mode:
-         * bottom = Player Transform world position; top = root + effective height. */
+        /* Top follows Player.GetCharacterControllerTopPosition in Legacy-CCT mode.
+         * Bottom=root is the current provisional lower anchor; controller Transform
+         * equivalence still requires a separate Component.get_transform check. */
         float centerX = x, centerZ = z;
         float bottom = y;
         float top = y + height;
