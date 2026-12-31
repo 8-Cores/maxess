@@ -2998,3 +2998,28 @@ curl -fL "https://raw.githubusercontent.com/8-Cores/maxess/feature/ffth-projecti
 clang -std=c11 -O2 -Wall -Wextra -Wpedantic "$SRC" -o "$BIN" || exit 1
 su -c "$BIN"
 ```
+
+
+### 21.56 Phase 21BD — Validate local legacy CharacterController fields and resolve radius icall target (2026-12-31)
+
+**Runtime sample**
+- User ran `legacy_character_controller_native_fields_probe.c` against `com.dts.freefireth`; the probe reported 62 dictionary entries, backing array length 89, and local PlayerNetwork at dictionary index 20 (object `0x6EBD8000`).
+- Local Player state: `USE_PHYSICAL_CCT=0`; legacy CharacterController managed wrapper `0x80B253D0); cached native pointer `0x7F1BA1E0), mapped as `rw-p,[anonymous]`.
+- `PLAYER_HEIGHT_OVERRIDE_ACTIVE=0`. Raw override values were height 1.34 and center-Y 0.75, but these are dormant and MUST NOT be used as effective dimensions in this sample.
+- Native height at the statically established native offset `+0x64` was read successfully as `0.9`.
+- Native center at `+0x6C/+0x70/+0x74` was read successfully as `(0, 0.53, 0)`.
+- Therefore the live local legacy-controller sample is consistent with getter-equivalent height 0.9 and center-Y 0.53, with the Player override inactive. Treat these as validated for this sample/state, not universal constants for every entity or state.
+
+**Radius resolver result**
+- The `get_radius` cache slot at libil2cpp RVA `0x0A5C16B8` was read successfully.
+- Resolved function pointer: `0xE2553B75`; libunity delta: `0x001FAB75`; target mapping is executable `r-xp` in the app's `lib/arm/libunity.so`.
+- This resolves the target needed for static disassembly, but does NOT yet establish the radius native-object field offset or its runtime value. Clear the Thumb-state low bit before disassembling (code address/RVA `0x001FAB74`).
+
+**Raw diagnostic window (no field semantics assigned)**
+- `native+0x60=0.1`, `+0x64=0.9`, `+0x68=0.5`, center words `+0x6C=0`, `+0x70=0.53`, `+0x74=0`, `+0x78=1`, `+0x7C=0`.
+- The value at `+0x60` remains an unclassified adjacent word. It is NOT established as radius; do not use it as such.
+
+**Interpretation and next step**
+- Height and center now have both static getter data-flow support and a matching live local-player memory sample. The sample's effective height/center source is the native getter path because the Player override flag is zero.
+- Radius is the only missing scalar for a capsule-derived envelope, but its getter body must be disassembled before any offset/value claim. Next inspect `libunity.so + 0x001FAB74` in Thumb mode, identify the exact native load and then make a bounded read-only runtime check of that offset against the resolved local native pointer.
+- No engine calls, writes, hooks, or patches were performed. No final box dimensions are claimed yet.
