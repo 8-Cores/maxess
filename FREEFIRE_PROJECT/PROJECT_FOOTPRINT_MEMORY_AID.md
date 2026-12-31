@@ -2025,20 +2025,11 @@ Scope and evidence boundary:
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
 
 
+
 ---
 
-## 2026-12-31 — Android local telemetry receiver
+## 2026-12-31 — Corrected Android acquisition direction
 
-The Android projection lab was extended on branch `feature/ffth-projection-lab-apk`:
+The temporary loopback TCP receiver experiment was the wrong integration boundary and has been removed from the Android lab branch. Do not use a socket listener or external telemetry sender as the data source. The intended acquisition path is the existing read-only /dev/phmeop driver interface (OP_READ_MEM=0x801, OP_MODULE_BASE=0x803) and the already mapped com.dts.freefireth runtime structures. Existing C probes remain the source of truth for driver setup, current PID/module resolution, exact-size reads, replication dictionary traversal, and camera/Transform sampling.
 
-- Added a foreground-service mode that listens on loopback only: `127.0.0.1:47621`.
-- Added a UI control to start continuous telemetry reception.
-- Input framing: UTF-8 schema-1 JSON Lines; one complete snapshot per LF-terminated line.
-- Each frame is capped at 2 MiB and passed through the existing schema-1 validation/projection path.
-- The listener supports reconnect after a sender disconnects and closes its sockets when the service stops.
-- Added `TELEMETRY_STREAM.md` and `TEST_BLOCKS/telemetry_stream_sender.py` for replay transport tests.
-- Friend/enemy classification is not required by this stream contract; labels/states may remain neutral while spatial representation is validated.
-
-**Evidence boundary:** the Android receiver and replay sender are implemented as source changes. This does not establish a live game feed. No verified producer inside the controlled `com.dts.freefireth` test build was found in the repository; the producer must explicitly publish coherent schema-1 frames to the loopback endpoint. The app does not read game-process memory.
-
-**Build status:** verified successful by GitHub Actions run [#43](https://github.com/8-Cores/maxess/actions/runs/52882736544), commit `2f926bcc7ff5dcf5c8633267abd658b66881e126`. Gradle build, APK ZIP integrity verification, and artifact upload all succeeded. Artifact ID `18294714143`, size 17,312 bytes, SHA-256 `be9e87d1729269146280e548a26c997327572a1781d46ddce9b9d3f54c1952b3`. This verifies build/package integrity only; it is not an on-device runtime test.
+The Android app still contains the matrix-based renderer and offline snapshot input, but no direct driver reader has yet been integrated. The next implementation must bridge a root-run native reader/helper to the Android service, reusing the established C probe logic. Do not claim live rendering until the reader produces validated entity world-space anchors and coherent camera matrices. In particular, Candidate-A Transform XYZ remains uncomposed diagnostic data; do not turn it into 3D box corners by assumption.
