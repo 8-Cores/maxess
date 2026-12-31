@@ -4,12 +4,12 @@ on:
     branches: [ "feature/ffth-projection-lab-apk" ]
     paths:
       - "FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/**"
-      - "FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c"
+      - "FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_binary_probe.c"
       - ".github/workflows/ffth-projection-lab.yml"
   pull_request:
     paths:
       - "FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/**"
-      - "FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c"
+      - "FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_binary_probe.c"
       - ".github/workflows/ffth-projection-lab.yml"
   workflow_dispatch:
 
@@ -43,7 +43,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           unzip -t "$APK"
-          unzip -l "$APK" | grep -q "assets/th_live_reader_jsonl_probe"
+          unzip -l "$APK" | grep -q "assets/th_live_reader_binary_probe"
       - uses: actions/upload-artifact@v4
         with:
           name: ffth-2d-box-renderer-lab-debug-apk
