@@ -2100,3 +2100,21 @@ Build configuration pins NDK `27.2.12479018` and the APK to `arm64-v8a`, matchin
 **Validation boundary:** the first Gradle attempt failed because the Android Gradle Plugin's `sdkComponents.ndkDirectory` accessor could not be instantiated. The build script was changed to use `android.ndkDirectory`; a subsequent CI run is in progress. Do not claim a valid APK until the latest workflow's APK verification and embedded-asset check pass. Root launch, driver access, and live output still require on-device validation.
 
 No new memory offsets or camera chains were introduced. This is an integration/build task reusing the existing probe foundation.
+
+
+## 2026-12-31 — Live overlay box-render path added (implementation; CI/device validation pending)
+
+Updated `ANDROID_PROJECTION_LAB/app/src/main/java/org/maxess/projectionlab/ProjectionOverlayService.java`:
+- Live JSONL samples are now parsed into a `Snapshot` frame instead of being reduced to status text.
+- `ProjectionView` can retain and draw a live frame while displaying a separate status line; status updates no longer inherently replace the frame.
+- Live entity root XYZ anchors are expanded into eight-corner **provisional test bounds** (0.48 m wide/deep, 1.70 m high) and passed through the existing column-major View/Projection + viewport renderer.
+- Labels identify dictionary indices; they do not assert local/friend/enemy identity.
+- The provisional dimensions are explicitly marked in the overlay and in source comments. They are a renderer-integration fixture, not measured character collider/bone bounds.
+
+Latest service blob: `ad9ff6a5e7928d097d4ea60a0e16d964d8b06b5d`.
+Commits: `580e9cb35575ac6a7aa0ff8654e5b5dd15660f7f`, followed by status-line correction `7695e389c5b69955d908d1faaa1709eb839f64dd`.
+
+Validation status at this entry:
+- GitHub Actions workflow `FFTH 2D Box Renderer Lab APK`, run 72, was queued.
+- No successful APK build or on-device visual test has yet been confirmed.
+- Do not treat provisional boxes as validated entity geometry. Next: wait for CI, fix any compile/test failures, then run on device and assess box placement against controlled test entities. Replace provisional dimensions only when measured bounds/anchors are available.
