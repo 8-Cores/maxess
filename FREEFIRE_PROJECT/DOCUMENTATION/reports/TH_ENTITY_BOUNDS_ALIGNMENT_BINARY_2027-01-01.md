@@ -21,7 +21,7 @@ That construction did not follow the game's own `Player.GetCharacterControllerTo
 | Standing | 1.34 | 0.75 | 0.08 | 1.34 |
 | Prone | 0.90 | 0.53 | 0.08 | 0.90 |
 
-The old envelope was therefore shifted upward by 0.08 units relative to the game's own top anchor. The live overlay now uses the native anchor convention for the validated Legacy path: bottom = root; top = root + effective height.
+The old envelope was therefore shifted upward by 0.08 units relative to the game's own top anchor. The live overlay now uses the native top-anchor convention for the observed Legacy path: top = root + effective height. The implementation currently uses root as the provisional lower anchor; the native method directly proves the top point, not the bottom point.
 
 ## 1. Native method disassembly
 
@@ -99,9 +99,10 @@ The C reader correction commit `d19ce4abfe4548674cb62bf0c0343d37455f1e6e` passed
 
 ## 5. Remaining limitations
 
-- Runtime visual alignment has not yet been validated after the root-anchor correction.
+- Runtime visual alignment has not yet been validated after the top-anchor correction. The lower endpoint is still provisional.
 - The implementation assumes the normal non-football Legacy CCT path. Football-specific and PhysicalCCT branches are skipped/not integrated.
 - The native CharacterController upDirection getter cache was unresolved in the supplied runtime sample. World-up is not universally proven.
+- dump.cs identifies UnityEngine.Component.get_transform() at RVA 0x9D72740. Its native internal-call path has not yet been resolved, so the CharacterController component's own Transform cannot yet be assumed identical to Player+0x38.
 - Transform rotation candidate fields are not used.
 - This is a controller-derived projected envelope, not a skinned-mesh silhouette.
 - The matrix basis filter improves structural coherence but does not refresh the native View cache or guarantee atomicity with the game's render frame.
