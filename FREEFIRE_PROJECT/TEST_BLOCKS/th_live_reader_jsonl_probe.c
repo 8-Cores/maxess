@@ -7,7 +7,7 @@
  * unaligned IL2CPP class-name string handling. It does NOT invoke Unity code.
  *
  * IMPORTANT:
- * Candidate-A record XYZ is emitted as UNCOMPOSED transform-record data.
+ * Candidate-A root Transform XYZ is emitted using the established world-position semantics; raw parent index remains available as a runtime diagnostic.
  * Screen coordinates are diagnostic candidates until parent composition and
  * world-space semantics are independently closed.
  *
@@ -377,7 +377,7 @@ int main(void) {
         for (int i = 0; i < 4; ++i)
             printf("%s%.9g", i ? "," : "", rect[i]);
         printf("],\"display\":[%" PRIu32 ",%" PRIu32
-               "],\"xyz_semantics\":\"UNCOMPOSED_CANDIDATE_A\","
+               "],\"xyz_semantics\":\"WORLD_POSITION_ROOT\","
                "\"entities\":[", width, height);
 
         int first = 1;
