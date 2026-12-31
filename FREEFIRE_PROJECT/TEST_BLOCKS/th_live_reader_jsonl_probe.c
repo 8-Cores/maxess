@@ -59,6 +59,14 @@
 #define UMA_TEAMMATE 0x59u
 
 #define PLAYER_TRANSFORM 0x38u
+#define PLAYER_USE_PHYSICAL_CCT 0x1C0u
+#define PLAYER_LEGACY_CCT 0x388u
+#define PLAYER_HEIGHT_OVERRIDE 0xB10u
+#define PLAYER_OVERRIDE_HEIGHT 0xB14u
+#define PLAYER_OVERRIDE_CENTER_Y 0xB18u
+#define CCT_NATIVE_HEIGHT 0x64u
+#define CCT_NATIVE_RADIUS 0x68u
+#define CCT_NATIVE_CENTER 0x6Cu
 #define MANAGED_NATIVE 0x08u
 #define NATIVE_HIERARCHY 0x1Cu
 #define NATIVE_INDEX 0x20u
@@ -93,6 +101,85 @@ typedef struct {
     uint8_t local, teammate;
     int flags_valid;
 } Player;
+
+#if defined(__GNUC__)
+#define PACKED __attribute__((packed))
+#else
+#define PACKED
+#endif
+#define FRAME_MAGIC 0x48544646u /* "FFTH", little-endian */
+#define FRAME_VERSION 1u
+#define FRAME_OK 0u
+#define FRAME_TARGET_MISSING 1u
+#define FRAME_DRIVER_FAILED 2u
+#define FRAME_CONTEXT_FAILED 3u
+#define FRAME_CAMERA_INVALID 4u
+#define MAX_WIRE_ENTITIES 128u
+#define FLAG_LOCAL 1u
+#define FLAG_TEAMMATE 2u
+#define FLAG_BOUNDS_VALID 4u
+
+typedef struct PACKED {
+    uint32_t magic;
+    uint16_t version, header_size;
+    uint32_t status, pid, camera, dictionary_count, width, height;
+    uint8_t view_dirty, projection_dirty;
+    uint16_t reserved;
+    float view[16], projection[16], viewport[4];
+    uint32_t entity_count;
+} FrameHeader;
+
+typedef struct PACKED {
+    uint32_t dictionary_index, flags;
+    float xyz[3];
+    float height, radius, center[3];
+} EntityRecord;
+
+static void emit_status(uint32_t status) {
+    FrameHeader h;
+    memset(&h, 0, sizeof(h));
+    h.magic = FRAME_MAGIC;
+    h.version = FRAME_VERSION;
+    h.header_size = (uint16_t)sizeof(h);
+    h.status = status;
+    fwrite(&h, sizeof(h), 1, stdout);
+    fflush(stdout);
+}
+
+static int get_legacy_bounds(uint32_t player, float *height,
+                             float *radius, float center[3]) {
+    uint8_t physical = 0, override_active = 0;
+    uint32_t wrapper = 0, native = 0;
+    if (!ru8((uintptr_t)player + PLAYER_USE_PHYSICAL_CCT, &physical) ||
+        physical != 0) return 0; /* PhysicalCCT center path is not used here. */
+    if (!ru32((uintptr_t)player + PLAYER_LEGACY_CCT, &wrapper) ||
+        !object_ptr(wrapper) ||
+        !ru32((uintptr_t)wrapper + MANAGED_NATIVE, &native) ||
+        !object_ptr(native) ||
+        !rf32((uintptr_t)native + CCT_NATIVE_HEIGHT, height) ||
+        !rf32((uintptr_t)native + CCT_NATIVE_RADIUS, radius) ||
+        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x00u, &center[0]) ||
+        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x04u, &center[1]) ||
+        !rf32((uintptr_t)native + CCT_NATIVE_CENTER + 0x08u, &center[2]))
+        return 0;
+
+    if (!ru8((uintptr_t)player + PLAYER_HEIGHT_OVERRIDE, &override_active))
+        return 0;
+    if (override_active) {
+        if (!rf32((uintptr_t)player + PLAYER_OVERRIDE_HEIGHT, height) ||
+            !rf32((uintptr_t)player + PLAYER_OVERRIDE_CENTER_Y, &center[1]))
+            return 0;
+    }
+
+    if (!isfinite(*height) || !isfinite(*radius) ||
+        !isfinite(center[0]) || !isfinite(center[1]) ||
+        !isfinite(center[2])) return 0;
+    /* Tiny controller dimensions are the observed dead/despawn signature. */
+    if (*height <= 0.02f && *radius <= 0.02f) return 2;
+    if (*height <= 0.05f || *height > 3.0f ||
+        *radius <= 0.02f || *radius > 1.0f) return 0;
+    return 1;
+}
 
 static int fd = -1;
 static pid_t target_pid = -1;
@@ -303,25 +390,19 @@ static void project_candidate(const float xyz[3], const float view[16],
     printf("W2S_STATUS,CANDIDATE_ONLY_UNCOMPOSED_XYZ\n");
 }
 int main(void) {
-    /*
-     * Continuous read-only diagnostic stream.
-     * One JSON object per line; intended for a root-launched local consumer.
-     * Candidate-A root Transform XYZ is emitted as the established world-position value; raw parent index is retained as a runtime diagnostic.
-     */
+    uint32_t sequence = 0;
     for (;;) {
         target_pid = find_pid();
         if (target_pid <= 0) {
-            puts("{\"ok\":false,\"error\":\"TARGET_NOT_FOUND\"}");
-            fflush(stdout);
-            usleep(500000);
+            emit_status(FRAME_TARGET_MISSING);
+            usleep(250000);
             continue;
         }
 
         fd = open(DEVICE, O_RDWR);
         if (fd < 0) {
-            puts("{\"ok\":false,\"error\":\"DRIVER_OPEN_FAILED\"}");
-            fflush(stdout);
-            usleep(1000000);
+            emit_status(FRAME_DRIVER_FAILED);
+            usleep(500000);
             continue;
         }
 
@@ -338,66 +419,74 @@ int main(void) {
                                 &width, &height, &vd, &pd);
 
         if (!ok) {
-            puts("{\"ok\":false,\"error\":\"CONTEXT_OR_CAMERA_READ_FAILED\"}");
-            fflush(stdout);
-            close(fd);
-            fd = -1;
-            usleep(250000);
+            emit_status(FRAME_CONTEXT_FAILED);
+            close(fd); fd = -1;
+            usleep(33333);
             continue;
         }
 
         int finite = 1;
-        for (int i = 0; i < 16; ++i)
+        for (int i=0; i<16; ++i)
             if (!isfinite(view[i]) || !isfinite(proj[i])) finite = 0;
-        for (int i = 0; i < 4; ++i)
+        for (int i=0; i<4; ++i)
             if (!isfinite(rect[i])) finite = 0;
-        if (!finite || width == 0 || height == 0 ||
-            rect[2] <= 0.0f || rect[3] <= 0.0f) {
-            puts("{\"ok\":false,\"error\":\"INVALID_CAMERA_SNAPSHOT\"}");
-            fflush(stdout);
-            close(fd);
-            fd = -1;
-            usleep(250000);
+        if (!finite || width==0 || height==0 ||
+            rect[2]<=0.0f || rect[3]<=0.0f) {
+            emit_status(FRAME_CAMERA_INVALID);
+            close(fd); fd = -1;
+            usleep(33333);
             continue;
         }
 
         Player players[MAX_PLAYERS];
         size_t n = enumerate(entries, length, players, MAX_PLAYERS);
+        EntityRecord records[MAX_WIRE_ENTITIES];
+        uint32_t out_count = 0;
 
-        printf("{\"ok\":true,\"pid\":%d,\"camera\":%" PRIu32
-               ",\"dictionary_count\":%" PRIu32
-               ",\"view_dirty\":%u,\"projection_dirty\":%u"
-               ",\"view\":[", target_pid, camera, count, vd, pd);
-        for (int i = 0; i < 16; ++i)
-            printf("%s%.9g", i ? "," : "", view[i]);
-        printf("],\"projection\":[");
-        for (int i = 0; i < 16; ++i)
-            printf("%s%.9g", i ? "," : "", proj[i]);
-        printf("],\"viewport\":[");
-        for (int i = 0; i < 4; ++i)
-            printf("%s%.9g", i ? "," : "", rect[i]);
-        printf("],\"display\":[%" PRIu32 ",%" PRIu32
-               "],\"xyz_semantics\":\"WORLD_POSITION_ROOT\","
-               "\"entities\":[", width, height);
+        for (size_t i=0; i<n && out_count<MAX_WIRE_ENTITIES; ++i) {
+            Player *p = &players[i];
+            if (!p->flags_valid || p->local || p->teammate) continue;
 
-        int first = 1;
-        for (size_t i = 0; i < n; ++i) {
-            float xyz[3];
-            int32_t parent = -1;
-            if (!get_candidate_xyz(players[i].object, xyz, &parent))
-                continue;
-            printf("%s{\"dictionary_index\":%" PRIu32
-                   ",\"xyz\":[%.9g,%.9g,%.9g],\"parent_index\":%" PRId32 "}",
-                   first ? "" : ",", players[i].index,
-                   xyz[0], xyz[1], xyz[2], parent);
-            first = 0;
+            float xyz[3], h=0.0f, radius=0.0f, center[3]={0};
+            int32_t parent=-1;
+            int bounds_state=get_legacy_bounds(p->object,&h,&radius,center);
+            if (bounds_state != 1) continue;
+            if (!get_candidate_xyz(p->object,xyz,&parent)) continue;
+
+            EntityRecord *e=&records[out_count++];
+            memset(e,0,sizeof(*e));
+            e->dictionary_index=p->index;
+            e->flags=FLAG_BOUNDS_VALID;
+            e->xyz[0]=xyz[0]; e->xyz[1]=xyz[1]; e->xyz[2]=xyz[2];
+            e->height=h; e->radius=radius;
+            e->center[0]=center[0]; e->center[1]=center[1]; e->center[2]=center[2];
         }
-        puts("]}");
-        fflush(stdout);
 
-        close(fd);
-        fd = -1;
-        usleep(250000);
+        FrameHeader frame;
+        memset(&frame,0,sizeof(frame));
+        frame.magic=FRAME_MAGIC;
+        frame.version=FRAME_VERSION;
+        frame.header_size=(uint16_t)sizeof(frame);
+        frame.status=FRAME_OK;
+        frame.pid=(uint32_t)target_pid;
+        frame.camera=camera;
+        frame.dictionary_count=count;
+        frame.width=width; frame.height=height;
+        frame.view_dirty=vd; frame.projection_dirty=pd;
+        memcpy(frame.view,view,sizeof(view));
+        memcpy(frame.projection,proj,sizeof(proj));
+        memcpy(frame.viewport,rect,sizeof(rect));
+        frame.entity_count=out_count;
+
+        if (fwrite(&frame,sizeof(frame),1,stdout)!=1 ||
+            (out_count && fwrite(records,sizeof(EntityRecord),out_count,stdout)!=out_count)) {
+            close(fd); fd=-1;
+            return 2;
+        }
+        fflush(stdout);
+        ++sequence;
+        close(fd); fd=-1;
+        usleep(33333); /* ~30 Hz acquisition cadence */
     }
     return 0;
 }
