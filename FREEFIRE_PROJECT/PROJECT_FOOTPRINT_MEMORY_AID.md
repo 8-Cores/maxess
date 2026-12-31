@@ -2825,3 +2825,35 @@ Static dump.cs and ARM32 disassembly only. No runtime caller or final rectangle 
 - Still unverified: which controller mode is active for the tested player records at runtime, actual radius/height values, whether PhysicalCCT configuration overrides are active, and the final visual fit of the projected rectangle. Next work should validate these live values for one local player and one bot, then compare projected bounds against captured frames.
 
 Static binary/metadata findings only. No runtime dimensions or final 2D rectangle have been validated.
+
+### 21.51 Phase 21AY — Add read-only live controller-dimensions probe (2026-12-31)
+
+**Probe source**
+- Added `FREEFIRE_PROJECT/TEST_BLOCKS/player_controller_dimensions_probe.c`.
+- Commit: `217f892dd11c7eac2cd436233ba55791e48d2e5c`.
+- The probe reuses the established read-only `/dev/phmeop` reader, `OP_READ_MEM=0x801`, `OP_MODULE_BASE=0x803`, `com.dts.freefireth` PID discovery, `libil2cpp.so` base resolution, GameFacade → CurrentMatchGame → replication dictionary traversal, and the corrected unaligned class-name C-string handling.
+- Important inheritance proof: dump.cs TypeDefIndex 34713 declares `PlayerNetwork : Player`. Therefore each replicated PlayerNetwork object is also the Player instance; inherited Player fields can be sampled directly from the dictionary object without guessing a separate Player pointer.
+
+**Per-entity fields sampled**
+- Player +0x1C0: `UsePhysicalCharacterController`.
+- Player +0x1C4: `PhysicalCCT` managed reference.
+- Player +0x388: legacy `CharacterController` managed reference.
+- Player +0xB10: legacy height-override active flag.
+- Player +0xB14 / +0xB18: legacy height and center-Y override values.
+- When PhysicalCCT is active and its pointer is valid:
+  - SkinWidth +0x18, Radius +0x1C, Height +0x20.
+  - IsRotatingWithGravity +0x4E.
+  - CharacterUp +0x88, CharacterForward +0x94, CharacterRight +0xA0.
+  - Its managed Transform reference +0x188 and cached native pointer +0x08 are reported as pointer diagnostics only.
+- Existing UMA local/teammate flags are emitted for entity labeling. The probe enumerates all PlayerNetwork entries so a local entity and bot candidates can be compared in the same run.
+
+**Strict interpretation limits**
+- The probe does not invoke Unity methods, getters, or engine APIs and performs no writes, hooks, or patches.
+- PhysicalCCT Radius/Height/orientation are direct managed-field reads. CenterOffset and CenterPosition are not directly sampled: CenterOffset has a configured-data path, so the fallback formula is printed only as a formula, not asserted as the active value.
+- UnityEngine.CharacterController radius/height/center/upDirection are native-backed properties. The probe reports the managed wrapper/native pointer and Player override values, but deliberately does not invent native offsets or claim to read those properties.
+- Candidate sanity bounds are diagnostic only, not evidence that a dimension is correct.
+- No runtime output has been collected yet. The probe's purpose is to establish which controller mode is active and obtain actual PhysicalCCT values for the local player and replicated bot entities.
+
+**Next bounded action**
+- Run the probe in a match containing the local player and at least one bot. Return the complete output.
+- Compare local and bot controller mode, pointer validity, dimensions, and orientation. If legacy mode is active without Player overrides, the next task is to resolve a legitimate read path for the native CharacterController getters; do not guess native object offsets.
