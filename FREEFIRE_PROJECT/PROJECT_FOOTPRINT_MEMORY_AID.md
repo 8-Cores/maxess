@@ -2379,3 +2379,37 @@ Static binary analysis only; no runtime values, world-coordinate interpretation,
 - Separately prove the Player vtable base before promoting the third vector from candidate to confirmed accessor.
 
 Static binary analysis only. This phase corrects the pointer arithmetic model; it does not claim a live pointer resolution or identify the vector's meaning.
+
+
+### 21.39 Phase 21AM — Resolve two opaque helper veneers to their real ARM targets
+
+**Method and decoding**
+- Re-disassembled the veneers with explicit `armv7a-linux-androideabi` / Cortex-A9 decoding. Earlier default disassembly marked MOVW/MOVT instructions as unknown, obscuring their computed destinations.
+- These veneers form absolute-PC-relative dispatches: `movw ip, imm16; movt ip, imm16; add ip, ip, pc; bx ip`. The destination is the 32-bit immediate assembled from MOVT/MOVW plus the PC value at the ADD instruction.
+
+**Helper 1: `0x052AA998`**
+- Veneer computes destination `0x09F2416C`.
+- `0x09F2416C` branches to `0x09F5A91C`.
+- `0x09F5A91C` branches to `0x09F5AC58`.
+- The body at `0x09F5AC58` operates on a class-like runtime object: calls a runtime helper, inspects fields at offsets `+0x30`, `+0x20`, `+0x80`, and initialization/status bits in a 16-bit field at `+0xBD`; it may allocate/obtain an auxiliary object and returns a pointer in `r0`.
+- This is consistent with an IL2CPP runtime class-initialization / class-state path, not a Vector3 decoder. Exact managed owner/type is not yet identified.
+- Consequence: the first GOT input passed through this helper is involved in runtime class/state initialization. Do not treat helper `0x052AA998` as a function that directly converts encoded coordinates.
+
+**Helper 2: `0x052B03BC`**
+- Veneer computes destination `0x093AA2E8`.
+- `0x093AA2E8` branches to `0x09F23E58`, which in turn branches to `0x09FA5FD8`, then to `0x09EF1D74`.
+- The path is a generic runtime helper/thunk chain. Its final semantics are not established by this short path alone; preserve it as unresolved rather than assigning a Vector3 or pointer-decoding role.
+- The preceding caller passes the result of helper 1 in `r0` and a second GOT-derived value in `r1`. This argument flow is consistent with a runtime metadata/class helper receiving two related runtime references, but the exact relationship remains unproven.
+
+**Revised interpretation**
+- The two early helper calls at `0x06867114-0x06867138` belong to the list/cache setup path and include runtime class/state initialization. They are not the actual three-float load.
+- The first Vector3 candidate is loaded later at `0x0686718C-0x06867198`, through the separate GOT slot `0x0A14D880` and the indirect `+0x5C` access documented in Phase 21AL.
+- The first pointer-chain word `0x200237EF` is still unusual and its runtime meaning unresolved. It must not be called a valid class pointer, Thumb code pointer, or decoded address solely from its low bit.
+- A plausible working model is that the static path references runtime metadata/class state whose initialization is performed by the earlier helper, while the later `+0x5C` load reaches the three-word payload. This is a hypothesis linking control flow and data flow, not a confirmed object-layout identification.
+
+**Next discriminating work**
+- Identify the exact class/type associated with GOT slot `0x0A14D880` by correlating its relocation target with IL2CPP metadata registration and static-field/class structures.
+- Resolve the final target of `0x09EF1D74` and inspect the second helper's full call contract before assigning meaning to its two arguments.
+- Verify the runtime mapping and pointer tag for `0x200237EF` before any runtime dereference.
+
+Static binary analysis only; no runtime pointer validity or coordinate semantics are claimed.
