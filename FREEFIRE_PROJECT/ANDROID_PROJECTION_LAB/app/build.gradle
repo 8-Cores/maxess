@@ -3,7 +3,7 @@ plugins {
 }
 
 def readerAssetDir = layout.buildDirectory.dir("generated/readerAssets")
-def readerSource = rootProject.file("../TEST_BLOCKS/th_live_reader_jsonl_probe.c")
+def readerSource = rootProject.file("../TEST_BLOCKS/th_live_reader_binary_probe.c")
 
 android {
     namespace 'org.maxess.projectionlab'
@@ -26,7 +26,7 @@ android {
 
 tasks.register("buildBundledRootReader", Exec) {
     inputs.file(readerSource)
-    outputs.file(readerAssetDir.map { it.file("th_live_reader_jsonl_probe") })
+    outputs.file(readerAssetDir.map { it.file("th_live_reader_binary_probe") })
     doFirst {
         if (!readerSource.isFile()) throw new GradleException("Missing reader source: ${readerSource}")
         def ndkDir = android.ndkDirectory
@@ -35,7 +35,7 @@ tasks.register("buildBundledRootReader", Exec) {
         def compiler = new File(ndkDir,
                 "toolchains/llvm/prebuilt/${hostTag}/bin/aarch64-linux-android24-clang")
         if (!compiler.isFile()) throw new GradleException("Android NDK clang not found: ${compiler}")
-        def output = readerAssetDir.get().file("th_live_reader_jsonl_probe").asFile
+        def output = readerAssetDir.get().file("th_live_reader_binary_probe").asFile
         output.parentFile.mkdirs()
         commandLine compiler.absolutePath, "-std=c11", "-O2", "-Wall", "-Wextra",
                 "-Wpedantic", readerSource.absolutePath, "-o", output.absolutePath, "-lm"
