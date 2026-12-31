@@ -3128,9 +3128,11 @@ su -c "$BIN"
 - The historical View dirty byte was 1 in every sample while View changed; it is not treated as a stale flag. This filter checks matrix structure only and does not invoke Unity's refresh path.
 - Controller height/radius/center are now read as one contiguous 0x14-byte native snapshot, and the native controller pointer is rechecked after the read.
 
-**Source/build correction**
+**Source/build correction and verification**
 - The preceding source cleanup accidentally removed `get_candidate_xyz()` while leaving its call site. GitHub Actions run `53052036275` failed with the compiler error “call to undeclared function get_candidate_xyz”. Restored the Candidate-A reader and added explicit root-parent gating.
-- Current change set is source-level; wait for CI to verify the APK build. Device visual alignment remains pending.
+- The restored reader build passed (run `53053607701`). The root-anchor overlay change and APK verification passed (run `53053814437`). APK version 0.7.0 and the final documentation run passed (run `53053826643`). Artifact: `ffth-2d-box-renderer-lab-debug-apk`, run `53053826643`.
+- Full native disassembly and alignment report: `DOCUMENTATION/reports/TH_ENTITY_BOUNDS_ALIGNMENT_BINARY_2027-01-01.md`.
+- Device visual alignment remains pending; CI verifies compilation/package structure, not in-game tracking.
 
 **Remaining evidence boundary**
 - This integration is specifically the currently observed Legacy CCT path (`UsePhysicalCCT=0`). PhysicalCCT is still skipped.
