@@ -14,7 +14,9 @@ Android foreground-service overlay renderer for controlled spatial snapshots.
 
 ## Input-source boundary
 
-The app currently consumes an offline/replay JSON snapshot. It does not read another process or connect to the game-memory driver. This isolates renderer correctness from acquisition correctness. The exact input contract is documented in SNAPSHOT_FORMAT.md.
+The app supports both offline/replay JSON and a continuous local telemetry stream. The foreground service listens only on 127.0.0.1:47621 and consumes newline-delimited schema-1 snapshots. It does not read another process or connect to the game-memory driver. The receiver and protocol are documented in TELEMETRY_STREAM.md.
+
+The receiver is implemented; a verified in-game telemetry producer is not yet present in this repository. A controlled test build must publish coherent matrices, viewport, display dimensions, and entity world-space corners to the local endpoint before this can be called a live game feed.
 
 ## Build
 
