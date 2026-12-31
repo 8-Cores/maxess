@@ -3,7 +3,7 @@
 **Document type:** Continuity brief / working memory / test-context ledger  
 **Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
 **Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
-**Last consolidated:** 2026-12-27
+**Last consolidated:** 2026-12-31
 **Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
 
 ---
@@ -2415,7 +2415,7 @@ Static binary analysis only. This phase corrects the pointer arithmetic model; i
 Static binary analysis only; no runtime pointer validity or coordinate semantics are claimed.
 
 
-### 21.38 Phase 21AL — Deep structural audit of DOCUMENTATION/Resources/examples.txt
+### 21.40 Phase 21AN — Deep structural audit of DOCUMENTATION/Resources/examples.txt
 
 **Artifact and method**
 - Audited the complete Library copy of `examples.txt`: 44,767 bytes, 1,039 extracted source lines. It is a concatenation of source fragments (headers, implementation bodies, an offsets table, transform helpers, matrix helpers), not a self-contained build with a verified compiler configuration or provenance.
@@ -2468,3 +2468,55 @@ Static binary analysis only; no runtime pointer validity or coordinate semantics
 - No new runtime coordinates, projection correctness, box dimensions, or live camera values are claimed.
 
 This phase is a static source/metadata cross-audit only. It deliberately does not convert unrelated gameplay-manipulation fragments into operational instructions.
+
+ 
+### 21.41 Phase 21AO — Confirm Player hip anchor and third GetBoundingBoxList vector; correct static-token interpretation (2026-12-31)
+
+**Artifact identity**
+- Re-analysis used the same libil2cpp.so Build ID 6cc3f7107c35930334b4337ea37bb0760d1dfb37 and matching dump.cs already recorded above.
+- The native image was inspected with ARMv7 decoding at GetHipTF() (RVA 0x0684B508), GetHeadTF() (RVA 0x0684B330), GetCharacterControllerTopPosition() (RVA 0x0684BE0C), and GetBoundingBoxList() (RVA 0x06867050).
+
+**A. Hip-node identity is now confirmed**
+- Matching Player TypeDefIndex 34147 declares:
+  - Player+0x4D8 : ITransformNode JPACKCKBADE
+  - Player+0x4DC : ITransformNode HMLALBOMDAL
+  - Player+0x4E0 : ITransformNode INEPNBALPHG
+- GetHeadTF() (Slot 231) reads Player+0x4DC and dispatches ITransformNode.get_transform(), independently confirming the Head node.
+- GetHipTF() (Slot 232) reads Player+0x4E0 at native instruction 0x0684B63C, then performs the same interface-transform dispatch.
+- Therefore Player+0x4E0, not Player+0x4D8, is the field used by the native GetHipTF() implementation. This resolves the concrete Hip-node field for this build. The semantic roles of the other neighboring ITransformNode fields remain unknown.
+
+**B. Player vtable base and third vector are resolved**
+- Inside GetHipTF(), native code performs a virtual call through the Player class pair at offsets +0x548/+0x54C.
+- The matching Player declaration identifies HaveFlight() as virtual Slot 150 (RVA 0x067B7E78). The call returns a boolean used by the caller's zero/nonzero branch, matching that method contract.
+- This establishes the Player vtable inline base for this class image: 0x548 - (150 * 8) = 0x98.
+- GetBoundingBoxList() reads the Player class pair at +0x808/+0x80C. With the independently established base, (0x808 - 0x98) / 8 = 238.
+- Player Slot 238 is exactly GetCharacterControllerTopPosition() (RVA 0x0684BE0C). Its native body reads the Player CharacterController field at +0x388 and computes a controller-top Vector3.
+- Conclusion upgraded to confirmed: the third vector appended by GetBoundingBoxList() is the return value of Player.GetCharacterControllerTopPosition(), not merely a slot-based candidate. Its exact coordinate-space semantics should still be described from that method's implementation, not inferred from its name alone.
+
+**C. Corrected first and second static-vector source references**
+- First static-vector path:
+  - GOT slot 0x0A14D880 has R_ARM_RELATIVE addend 0x0A3F3CD4.
+  - The relevant PT_LOAD segment maps this VA to file offset 0x0A3F1CD4 (VA minus 0x2000), not VA-as-file-offset and not the GOT segment's 0x4000 delta.
+  - The first on-disk word at that location is 0x2002AC99.
+- Second static-vector path:
+  - The literal at 0x068674B8 is 0x038E8078. The PC-relative indexed load at 0x06867278 resolves to GOT slot 0x0A14E2F8.
+  - That slot has R_ARM_RELATIVE addend 0x0A445388.
+  - The corresponding PT_LOAD mapping gives file offset 0x0A443388. Its first on-disk word is 0xC0040739.
+- Both words match the shape of IL2CPP metadata-usage encodings: the high three bits correspond respectively to usage kinds 1 (TypeInfo) and 6 (MethodRef), with low indices 0x2AC99 and 0x40739. This is a strong format-level interpretation, not yet a resolved managed type/method mapping.
+- The method dereferences the GOT-derived data object, then follows its first word and reads a pointer at +0x5C before loading three words for each Vector3. Since the on-disk first words are metadata-usage-shaped tokens rather than ordinary aligned pointers, they must not be treated as runtime pointers or dereferenced from static bytes. Runtime metadata initialization likely resolves these slots before the method uses them; the exact resolution target remains to be proven.
+- Correction: Phase 21AL's statement that the first word at 0x0A3F3CD4 was 0x200237EF is withdrawn. That value came from applying the wrong VA-to-file-offset delta. The corrected on-disk word is 0x2002AC99. The second path was not previously decoded; its corrected word is 0xC0040739.
+
+**D. Current four-vector status**
+1. Vector 1: static metadata-usage path through GOT 0x0A14D880 → data object 0x0A3F3CD4 → first-word token 0x2002AC99 → member at +0x5C → three-word vector. Managed owner, resolved target, semantic meaning, and coordinate frame remain unresolved.
+2. Vector 2: separate static metadata-usage path through GOT 0x0A14E2F8 → data object 0x0A445388 → first-word token 0xC0040739 → member at +0x5C → three-word vector. Managed owner, resolved target, semantic meaning, and coordinate frame remain unresolved.
+3. Vector 3: confirmed Player.GetCharacterControllerTopPosition() (Slot 238), via proven Player vtable base +0x98.
+4. Vector 4: high confidence Head Transform world position through Player+0x4DC / GetHeadTF(); helper thunk target still lacks direct symbol-level resolution.
+
+**E. Engineering conclusion and remaining unknowns**
+- GetBoundingBoxList() returns four Vector3 values assembled from two metadata-resolved static sources, a confirmed controller-top accessor, and a high-confidence Head Transform position.
+- It does not directly generate eight AABB corners. The list's name must not be mistaken for proof that its four entries are corners or a complete min/max representation.
+- The Hip anchor is now independently available through GetHipTF() and Player+0x4E0, but GetBoundingBoxList() does not directly read that field in the observed path.
+- Remaining static questions are narrowly bounded: map the TypeInfo/MethodRef usage tokens to their exact metadata entities; identify the resolved object's +0x5C member; establish the meanings and coordinate frames of vectors 1 and 2; and verify whether the four values form any documented geometric convention.
+- No metre-scale dimensions, runtime coordinates, or final box extents are claimed.
+
+Static binary and metadata analysis only. This phase does not assert runtime pointer values or live geometry measurements.
