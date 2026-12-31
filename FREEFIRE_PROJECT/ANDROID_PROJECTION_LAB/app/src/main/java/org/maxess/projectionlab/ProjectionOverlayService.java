@@ -149,11 +149,27 @@ public final class ProjectionOverlayService extends Service {
                             }
                             int dirty = sample.optInt("view_dirty", -1);
                             int pDirty = sample.optInt("projection_dirty", -1);
-                            String state = "LIVE READ | PID " + sample.optInt("pid") +
-                                    " | entities " + entities.length() +
-                                    " | ViewDirty " + dirty + " | ProjDirty " + pDirty +
-                                    " | XYZ UNCOMPOSED";
-                            postLiveStatus(state);
+                            StringBuilder state = new StringBuilder();
+                            state.append("LIVE READ  PID ").append(sample.optInt("pid"))
+                                    .append("  ENTITIES ").append(entities.length())
+                                    .append("  DICT ").append(sample.optInt("dictionary_count"))
+                                    .append("\\nDISPLAY ").append(display.getInt(0)).append(" x ")
+                                    .append(display.getInt(1)).append("  CAMERA 0x")
+                                    .append(Long.toHexString(sample.optLong("camera")))
+                                    .append("\\nVIEW DIRTY ").append(dirty)
+                                    .append("  PROJECTION DIRTY ").append(pDirty)
+                                    .append("  SOURCE ").append(sample.optString("xyz_semantics"));
+                            for (int i = 0; i < entities.length(); i++) {
+                                JSONObject entity = entities.getJSONObject(i);
+                                JSONArray xyz = entity.getJSONArray("xyz");
+                                if (xyz.length() != 3) continue;
+                                state.append("\\n#").append(entity.optInt("dictionary_index"))
+                                        .append("  X ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(0)))
+                                        .append("  Y ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(1)))
+                                        .append("  Z ").append(String.format(java.util.Locale.US, "%.2f", xyz.getDouble(2)))
+                                        .append("  P ").append(entity.optInt("parent_index", -999));
+                            }
+                            postLiveStatus(state.toString());
                         } catch (Exception parseError) {
                             postLiveStatus("ROOT READER: JSON_PARSE_ERROR");
                         }
@@ -327,12 +343,16 @@ public final class ProjectionOverlayService extends Service {
 
         private void status(Canvas c, String text, int color) {
             float d = getResources().getDisplayMetrics().density;
+            String[] lines = text.split("\\n");
+            float lineHeight = 17f * d;
+            float height = (lines.length * lineHeight) + 12f * d;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x99000000);
-            c.drawRect(0, 0, getWidth(), 34f * d, paint);
+            c.drawRect(0, 0, getWidth(), height, paint);
             paint.setColor(color);
-            paint.setTextSize(13f * d);
-            c.drawText(text, 10f * d, 23f * d, paint);
+            paint.setTextSize(11.5f * d);
+            for (int i = 0; i < lines.length; i++)
+                c.drawText(lines[i], 10f * d, (16f * d) + i * lineHeight, paint);
         }
     }
 
