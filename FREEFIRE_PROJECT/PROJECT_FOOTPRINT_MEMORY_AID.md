@@ -2685,3 +2685,26 @@ Static binary/metadata evidence only. The actual runtime bytes of zeroVector, th
 - The same branch scan found two direct calls to Player.GetCharacterControllerTopPosition() (RVA 0x0684BE0C), at 0x0791079C and 0x07913524. Their callers should be inspected only if they materially clarify how the top-position value is consumed.
 
 Static executable-section cross-reference scan only; indirect dispatch and runtime consumers remain unresolved.
+
+
+### 21.47 Phase 21AU — Establish the cached-list append lifecycle in Player.GetBoundingBoxList (2026-12-31)
+
+**Native control-flow finding**
+- Re-inspected the full native body at RVA 0x06867050, including both branches around the cached list field.
+- The Player field at object offset +0xB70 is the cached List<Vector3>; dump.cs declares it as private List<Vector3> OLBLHDEDGKI.
+- If the field is null, the method initializes and stores a new List<Vector3>, then appends the two leading values. Both are reads from the same UnityEngine.Vector3.zeroVector static storage, as established in Phase 21AS.
+- If the field is already non-null, control branches past both leading zeroVector append paths.
+- After that branch join, the method unconditionally obtains Player.GetCharacterControllerTopPosition() through virtual Slot 238 and appends the resulting Vector3; it then reads the Head Transform through Player +0x4DC, obtains its position, and appends that Vector3.
+- The method returns the cached list reference. No List<Vector3>.Clear(), replacement, or truncation is present in the inspected native body.
+
+**Consequence**
+- The method does not independently rebuild a fixed four-element list on every call.
+- Under the static control flow, first initialization appends four values (zeroVector twice, controller-top, head position). Each subsequent invocation on the same non-null cached list skips the two zeroVector additions but still appends controller-top and head position.
+- Therefore, absent an external clear/reset of the list or its field, repeated calls increase the list length by two per invocation. This is a code-path conclusion, not yet a runtime observation.
+- The earlier four-element interpretation remains valid only for the first initialization state. It must not be treated as a stable list contract until the higher-level consumer's lifecycle is identified.
+
+**Remaining narrow task**
+- Identify the indirect interface Slot 0 consumer and determine whether it clears the cached list before each request, calls the method only once, or otherwise controls the list lifetime.
+- Do not infer the consumer's behavior from the method name or from the two proxy tail branches. No caller lifecycle has yet been proven.
+
+Static ARM32 disassembly and dump.cs field declaration only. External list resets, runtime call frequency, and consumer behavior remain unverified.
