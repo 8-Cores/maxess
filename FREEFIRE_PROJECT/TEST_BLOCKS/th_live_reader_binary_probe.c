@@ -149,6 +149,11 @@ static void emit_status(uint32_t status) {
     fflush(stdout);
 }
 
+static int object_ptr(uint32_t p);
+static int ru32(uintptr_t a, uint32_t *v);
+static int ru8(uintptr_t a, uint8_t *v);
+static int rf32(uintptr_t a, float *v);
+
 static int get_legacy_bounds(uint32_t player, float *height,
                              float *radius, float center[3]) {
     uint8_t physical = 0, override_active = 0;
