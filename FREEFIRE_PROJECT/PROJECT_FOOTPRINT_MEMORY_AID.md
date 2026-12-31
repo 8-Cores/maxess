@@ -2968,3 +2968,33 @@ Evidence: user-provided complete runtime output from the read-only controller-di
 - Read and print raw bytes/floats for the established height field (+0x64) and center vector (+0x6C..+0x74), alongside pointer validity and the existing Player height-override flag (+0xB10). Include a clearly labelled exploratory raw window around +0x60 only if needed; do not label it radius.
 - Obtain the missing runtime `get_radius` cache-pointer record and disassemble that target before naming a radius field.
 - No getter is invoked; no game memory is written; no hooks or patches are installed. No final 2D box dimensions are claimed yet.
+
+
+### 21.55 Phase 21BC — Add read-only local native CharacterController field sampler (2026-12-31)
+
+**Probe source**
+- Added `FREEFIRE_PROJECT/TEST_BLOCKS/legacy_character_controller_native_fields_probe.c`.
+- Commit: `6406753d4a5c15cbe62ee5521b6c4634641ca0e5`.
+- The probe is local-player-only. It reuses the established PID/module discovery, GameFacade static-field resolution, replication dictionary traversal, PlayerNetwork class identification, and UMA local-player flag.
+- It follows the local Player's legacy CharacterController managed wrapper at Player +0x388, then reads the wrapper's cached native pointer at +0x08.
+- It samples only the statically established native fields: height at native +0x64 and center XYZ at native +0x6C/+0x70/+0x74.
+- It emits a raw diagnostic word window from +0x60 through +0x7C without assigning semantics to unknown words. In particular, +0x60 is NOT labelled radius.
+- It also reads the get_radius lazy-icall cache slot at libil2cpp +0x0A5C16B8 and reports the resolved pointer/mapping so its target can be disassembled offline.
+- It prints Player +0xB10 override state and raw override values so native getter values are not mistaken for effective values when the Player override is active.
+- It does not invoke Unity methods or engine APIs and performs no writes, hooks, or patches.
+
+**Current evidence boundary**
+- Static getter disassembly proves the height and center read offsets described in Phase 21BB.
+- No live output from this new probe has been collected. Native field values, pointer validity in the local-player sample, and effective dimensions remain to be runtime-validated.
+- Radius remains unresolved until the get_radius target is resolved and its native body disassembled.
+- The teammate is intentionally not sampled; only the local player is needed for this dimensions investigation.
+
+**Run command**
+```bash
+mkdir -p "$HOME/ffth_native_dims"
+SRC="$HOME/ffth_native_dims/legacy_character_controller_native_fields_probe.c"
+BIN="$HOME/ffth_native_dims/legacy_character_controller_native_fields_probe"
+curl -fL "https://raw.githubusercontent.com/8-Cores/maxess/feature/ffth-projection-lab-apk/FREEFIRE_PROJECT/TEST_BLOCKS/legacy_character_controller_native_fields_probe.c" -o "$SRC" || exit 1
+clang -std=c11 -O2 -Wall -Wextra -Wpedantic "$SRC" -o "$BIN" || exit 1
+su -c "$BIN"
+```
