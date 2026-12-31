@@ -18,16 +18,16 @@ import android.view.View;
 import android.view.WindowManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.util.ArrayList;
+import java.io.BufferedReader;\nimport java.io.InputStreamReader;\nimport android.os.Handler;\nimport android.os.Looper;\nimport java.util.ArrayList;
 import java.util.List;
 
 public final class ProjectionOverlayService extends Service {
     public static final String ACTION_START = "org.maxess.projectionlab.action.START_OVERLAY";
-    public static final String ACTION_STOP = "org.maxess.projectionlab.action.STOP_OVERLAY";
+    public static final String ACTION_STOP = "org.maxess.projectionlab.action.STOP_OVERLAY";\n    public static final String ACTION_START_LIVE = "org.maxess.projectionlab.action.START_LIVE_READER";
     public static final String EXTRA_SNAPSHOT = "snapshot_json";
     private static final String CHANNEL = "projection_overlay";
     private WindowManager wm;
-    private ProjectionView overlay;
+    private ProjectionView overlay;\n    private volatile boolean liveRunning;\n    private volatile Process readerProcess;\n    private Thread readerThread;\n    private final Handler mainHandler = new Handler(Looper.getMainLooper());\n    private static final String READER_PATH = "/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe";
 
     @Override public void onCreate() {
         super.onCreate();
@@ -46,11 +46,29 @@ public final class ProjectionOverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent == null || !ACTION_START.equals(intent.getAction())) {
+        if (intent == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
 
+        if (ACTION_START_LIVE.equals(intent.getAction())) {
+            startForeground(7, notification());
+            if (!Settings.canDrawOverlays(this)) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            ensureOverlay();
+            overlay.setLiveStatus("ROOT READER: STARTING");
+            startLiveReader();
+            return START_STICKY;
+        }
+
+        if (!ACTION_START.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        stopLiveReader();
         startForeground(7, notification());
         if (!Settings.canDrawOverlays(this)) {
             stopSelf();
@@ -65,6 +83,89 @@ public final class ProjectionOverlayService extends Service {
             overlay.setError(e.getMessage());
         }
         return START_NOT_STICKY;
+    }
+
+
+    private void startLiveReader() {
+        if (readerThread != null && readerThread.isAlive()) return;
+        liveRunning = true;
+        readerThread = new Thread(() -> {
+            try {
+                Process p = new ProcessBuilder("su", "-c", "exec " + READER_PATH).start();
+                readerProcess = p;
+                Thread stderrDrainer = new Thread(() -> {
+                    try (BufferedReader err = new BufferedReader(
+                            new InputStreamReader(p.getErrorStream()))) {
+                        while (err.readLine() != null) { /* keep stderr pipe drained */ }
+                    } catch (Exception ignored) {}
+                }, "ffth-reader-stderr");
+                stderrDrainer.setDaemon(true);
+                stderrDrainer.start();
+
+                try (BufferedReader in = new BufferedReader(
+                        new InputStreamReader(p.getInputStream()))) {
+                    String line;
+                    while (liveRunning && (line = in.readLine()) != null) {
+                        try {
+                            JSONObject sample = new JSONObject(line);
+                            if (!sample.optBoolean("ok", false)) {
+                                String error = sample.optString("error", "READER_ERROR");
+                                postLiveStatus("ROOT READER: " + error);
+                                continue;
+                            }
+                            JSONArray view = sample.getJSONArray("view");
+                            JSONArray projection = sample.getJSONArray("projection");
+                            JSONArray viewport = sample.getJSONArray("viewport");
+                            JSONArray display = sample.getJSONArray("display");
+                            JSONArray entities = sample.getJSONArray("entities");
+                            if (view.length() != 16 || projection.length() != 16 ||
+                                    viewport.length() != 4 || display.length() != 2) {
+                                postLiveStatus("ROOT READER: INVALID_SAMPLE_SCHEMA");
+                                continue;
+                            }
+                            int dirty = sample.optInt("view_dirty", -1);
+                            int pDirty = sample.optInt("projection_dirty", -1);
+                            String state = "LIVE READ | PID " + sample.optInt("pid") +
+                                    " | entities " + entities.length() +
+                                    " | ViewDirty " + dirty + " | ProjDirty " + pDirty +
+                                    " | XYZ UNCOMPOSED";
+                            postLiveStatus(state);
+                        } catch (Exception parseError) {
+                            postLiveStatus("ROOT READER: JSON_PARSE_ERROR");
+                        }
+                    }
+                }
+                int exit = p.waitFor();
+                if (liveRunning) postLiveStatus("ROOT READER EXIT: " + exit);
+            } catch (Exception e) {
+                postLiveStatus("ROOT READER START FAILED: " +
+                        e.getClass().getSimpleName());
+            } finally {
+                readerProcess = null;
+                if (liveRunning) {
+                    liveRunning = false;
+                    postLiveStatus("ROOT READER STOPPED");
+                }
+            }
+        }, "ffth-root-reader");
+        readerThread.setDaemon(true);
+        readerThread.start();
+    }
+
+    private void postLiveStatus(String value) {
+        mainHandler.post(() -> {
+            if (overlay != null) overlay.setLiveStatus(value);
+        });
+    }
+
+    private void stopLiveReader() {
+        liveRunning = false;
+        Process p = readerProcess;
+        readerProcess = null;
+        if (p != null) p.destroy();
+        Thread t = readerThread;
+        readerThread = null;
+        if (t != null) t.interrupt();
     }
 
     private Notification notification() {
@@ -110,7 +211,7 @@ public final class ProjectionOverlayService extends Service {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private Snapshot snapshot;
-        private String error;
+        private String error;\n        private String liveStatus;
 
         ProjectionView() {
             super(ProjectionOverlayService.this);
