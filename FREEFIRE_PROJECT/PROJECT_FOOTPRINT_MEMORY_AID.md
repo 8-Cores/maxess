@@ -2282,3 +2282,33 @@ Static analysis only; no runtime values, live measurements, or metre-scale dimen
 - Next: inspect `GetBoundingBoxList()` first two static vectors and third virtual Player method, then compare the first/third points against `GetHeadTF`, `GetHipTF`, `GetCharacterControllerTopPosition`, and related body-anchor accessors. Do not infer a bottom point until the binary path identifies it.
 
 Static binary/metadata analysis only; no live runtime sampling or measured dimensions are claimed.
+
+
+### 21.36 Phase 21AJ — Correlate the third vector call with the Player controller-top accessor
+
+**Third-vector call shape**
+- In `GetBoundingBoxList()` at `0x06867340-0x0686734C`, the code loads a virtual method pointer and method metadata pair from the Player class object at offsets `+0x808` and `+0x80C`, then invokes it with a Vector3 return buffer at `sp+0x10` and `this` as the Player object.
+- The method has no explicit managed parameters and returns Vector3 through the IL2CPP hidden return-buffer ABI.
+
+**Strong candidate from matching metadata**
+- `Player.GetCharacterControllerTopPosition()` is declared as a virtual Vector3-returning method at RVA `0x0684BE0C`, Slot 238.
+- Its native body at `0x0684BE0C` accesses Player character-controller state (including the `CharacterController` field at `+0x388`) and includes position/height-related calculations, making it semantically consistent with a controller-top position accessor.
+- The pair offset `+0x808/+0x80C` is consistent with Slot 238 if the Player class vtable begins at class-object offset `+0x98` (0x98 + 238*8 = 0x808). This is a structural slot mapping hypothesis, not yet a separately verified class-layout measurement.
+
+**Conclusion level**
+- High-confidence candidate: the third Vector3 is `GetCharacterControllerTopPosition()`.
+- Not yet promoted to confirmed: the vtable base offset `+0x98` must be independently verified against the exact Unity/IL2CPP class ABI or another known virtual dispatch in this binary.
+- Do not conflate this controller-top point with the fourth point: the fourth is independently tied to the head Transform via Player+0x4DC and GetHeadTF().
+
+**Current four-vector status**
+1. Vector 1: loaded as a three-word static-data vector; semantic identity unresolved.
+2. Vector 2: loaded as a three-word static-data vector; semantic identity unresolved.
+3. Vector 3: virtual Player Vector3-return call; likely `GetCharacterControllerTopPosition()` (Slot 238), pending vtable-base proof.
+4. Vector 4: high-confidence head Transform world position, based on Player+0x4DC being the node used by `GetHeadTF()` and the Transform-position-shaped injected call.
+
+**Next static targets**
+- Verify the Player class vtable inline-array base offset and the Slot 238 mapping.
+- Trace the two static Vector3 sources back to their owning managed static fields and identify their semantics.
+- Compare the first two points with known Player root/hip/feet accessors only after the static source owners are resolved.
+
+Static binary/metadata analysis only; no live sampling or physical dimensions are claimed.
