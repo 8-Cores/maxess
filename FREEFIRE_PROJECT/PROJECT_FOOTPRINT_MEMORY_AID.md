@@ -2887,3 +2887,42 @@ Static binary/metadata findings only. No runtime dimensions or final 2D rectangl
 - No runtime controller dimensions or 2D box extents are established by this phase.
 
 Evidence: user-provided complete runtime output from the read-only controller-dimensions probe. Static getter declarations/RVAs remain as documented in Phase 21AX.
+
+
+### 21.53 Phase 21BA — Resolve CharacterController icall trampolines and cache slots (2026-12-31)
+
+**Native wrapper analysis**
+- Materialized the current ARM32 `libil2cpp.so` and disassembled the four UnityEngine.CharacterController accessors using the matching ELF32 ARM image.
+- Confirmed dump.cs TypeDefIndex 44217 declarations and method RVAs:
+  - `get_radius()`: RVA `0x09DE8D00`.
+  - `get_height()`: RVA `0x09DE8DA0`.
+  - `get_center()`: RVA `0x09DE8E40`, dispatching the injected Vector3 getter.
+  - `get_upDirection()`: RVA `0x09DE9380`, dispatching the injected Vector3 getter.
+- Each wrapper uses a lazy internal-call resolution trampoline: it checks a cached function pointer; if empty, it calls the IL2CPP resolver with the native binding name, stores the returned pointer, and tail-calls / invokes that pointer. These are not direct managed-field reads.
+- Recovered the binding names from the resolver string operands:
+  - `UnityEngine.CharacterController::get_radius()`
+  - `UnityEngine.CharacterController::get_height()`
+  - `UnityEngine.CharacterController::get_center_Injected(UnityEngine.Vector3&)`
+  - `UnityEngine.CharacterController::get_upDirection_Injected(UnityEngine.Vector3&)`
+
+**Resolved-function cache slot RVAs**
+- Static ARM32 data-flow identifies the cache slots relative to the `libil2cpp.so` image base:
+  - radius: `0x0A5C16B8`
+  - height: `0x0A5C16C0`
+  - center_Injected: `0x0A5C1704`
+  - upDirection_Injected: `0x0A5C170C`
+- All four addresses lie within the ELF's writable PT_LOAD memory range. They are cache-slot addresses, not CharacterController object offsets and not the getter values themselves.
+- If gameplay has already resolved a getter, its slot may contain a native function pointer. A zero slot means unresolved/not cached at that instant; it does not mean the property is absent.
+- The native function pointer must be mapped against the process's actual executable mappings before any target RVA is inferred. Do not assume every resolved pointer belongs to libunity without checking.
+
+**Next read-only probe**
+- Added `FREEFIRE_PROJECT/TEST_BLOCKS/character_controller_icall_cache_probe.c`.
+- Commit: `1b80ccacd2d2852b043eb085d0bad9e85e678571`.
+- Verified source blob: `3bc33a66ddb051ec8e28f70fb5f804ef6a12e3b9`.
+- The probe reuses `/dev/phmeop`, `OP_MODULE_BASE=0x803`, and exact-size `OP_READ_MEM=0x801` reads. It samples only the four cache slots, prints each cached pointer, its delta from the runtime `libunity.so` base when meaningful, and the matching `/proc/PID/maps` mapping.
+- It does not invoke engine methods, write memory, install hooks, or patch code. No runtime cache-pointer output has been collected yet.
+- The local player is the only entity needed for the subsequent dimensions path; teammate comparison is not a requirement.
+
+**Interpretation boundary**
+- This phase identifies the managed-wrapper-to-icall dispatch and where resolved pointers are cached. It does not yet reveal the native function bodies, the native CharacterController object layout, or live property values.
+- Next: run the cache probe, verify each target's mapping, then statically inspect the resolved native implementation(s). Do not derive native object offsets from the wrapper's cached pointer.
