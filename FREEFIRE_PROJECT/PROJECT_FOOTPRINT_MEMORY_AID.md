@@ -2153,3 +2153,36 @@ Validation status at this entry:
 - Actual body dimensions: **not yet established**.
 - Instantaneous read performance: **not yet measured**.
 - Camera freshness/coherence: **partially observed; diagnostic semantics pending**.
+
+
+## 21.32 Phase 21AF — Native disassembly of Player.GetBoundingBoxList (2026-12-31)
+
+**Artifact identity / reproducibility**
+- Binary: `libil2cpp.so`, ELF32 little-endian ARM, EABI5, Android 22, stripped.
+- Build ID: `6cc3f7107c35930334b4337ea37bb0760d1dfb37` (matches the existing footprint inventory).
+- File size: 173,727,088 bytes.
+- ELF `.text`: VA/file offset `0x012D71F0`, size `0x08D036D0`; executable interval ends at `0x09FDA8C0`.
+- Inspected method RVA: `0x06867050`, inside the executable `.text` interval.
+- Corresponding `dump.cs` declaration: `Player.GetBoundingBoxList()`, return type `List<Vector3>`, instance field `Player+0xB70`.
+
+**Direct native observations**
+1. The function first checks the cached field at `Player+0xB70`. If non-null, it proceeds to return the cached list. If null, it enters a lazy initialization/build path.
+2. The build path allocates/initializes a `List<Vector3>` and stores it in `Player+0xB70`.
+3. The disassembly shows four vector-list append call sites on the initialization path. Two values are loaded as three-float vectors from static-data structures; one vector is produced through an indirect virtual call on the Player object (vtable slot region `+0x808/+0x80C`); another is produced through an indirect call associated with the object referenced by `Player+0x4DC`.
+4. The function therefore appears to assemble a four-element Vector3 list from two static vectors and two dynamically obtained vectors, rather than directly constructing eight AABB corners in this method.
+5. The method has an early generic-wrapper path at `0x08421F5C`; `dump.cs` identifies that wrapper as returning `List<Vector3>`. The normal build path then returns the cached list.
+
+**Interpretation and confidence**
+- **Confirmed:** method identity and RVA match the dump; the native code reads/writes `Player+0xB70`; initialization is lazy; the return object is a `List<Vector3>`; the initialization path contains four Vector3 append operations.
+- **Strong inference:** the four entries are not a conventional eight-corner AABB generated directly by this method. The data flow is consistent with two static reference vectors plus two dynamically computed vectors.
+- **Not established:** the semantic meaning of each vector; whether they are local/world coordinates; whether they encode body top/bottom, camera anchors, collision geometry, or another pair of geometric references; the resulting width/depth/height in metres; and whether values vary by avatar/model/pose.
+- The helper targets at `0x52B03DC` and `0x52B5BBC` are treated as append/helper call targets from their calling convention and data flow; their exact managed names have not yet been independently resolved. Do not assign names to them without further cross-reference.
+
+**Engineering consequence**
+- Previous assumption that `GetBoundingBoxList()` might directly expose a ready-made set of box corners is not supported by this method's observed construction path.
+- The next static-analysis task is to resolve the two virtual calls and identify the semantic origin of the two static vectors, then inspect the `Player+0x4DC` field type and its method dispatch. Only after that can the four entries be interpreted geometrically.
+- No numeric body dimensions are derived from this disassembly. The existing `0.48 m × 1.70 m` overlay bounds remain provisional test dimensions and must not be relabelled as measured body geometry.
+
+**Evidence discipline**
+- This is static disassembly of the identified library only. It does not establish runtime values, coordinate frame, or body dimensions.
+- No binary was modified. The original artifact remains unchanged.
