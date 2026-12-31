@@ -2062,3 +2062,21 @@ su -c "$HOME/ffth_camera/th_live_reader_jsonl_probe"
 CI now syntax-checks this C source on every relevant branch change before building the Android APK. A host syntax check does not replace an on-device Termux build/runtime test; the ioctl ABI must still be verified on the target ARM64 userspace.
 
 Next implementation step: connect the Android foreground service to this root-launched helper through the process stdin/stdout pipe (not a TCP port), parse the JSONL records, and render only diagnostic data until valid entity box anchors are established.
+
+
+## 2026-12-31 — Android service connected to the root JSONL reader
+
+The Android lab now has a live-reader launch path in addition to offline snapshot replay:
+
+- MainActivity exposes a separate live-reader action.
+- ProjectionOverlayService launches the Termux-built helper through `su -c "exec ..."` and consumes its stdout line-by-line using a local child-process pipe. stderr is drained separately so diagnostics cannot corrupt JSONL parsing.
+- The service validates the JSON arrays and requires `xyz_semantics=UNCOMPOSED_CANDIDATE_A` before accepting a sample.
+- The overlay status reports PID, readable entity count, and View/Projection dirty bytes. It explicitly displays `XYZ UNCOMPOSED`.
+- Stop action and service destruction terminate the reader process.
+- Offline snapshot mode remains separate and unchanged.
+
+The default helper path expected by the app is `/data/data/com.termux/files/home/ffth_camera/th_live_reader_jsonl_probe`. The user must compile the committed C source in Termux and approve the app's root request in KernelSU.
+
+**What is integrated:** local root process launch + JSONL pipe + schema validation + live diagnostic status.
+
+**What is not yet complete:** the service does not draw live entity boxes. The C helper emits uncomposed Candidate-A points, not verified world-space geometry; the renderer's existing eight-corner contract is intentionally not bypassed. Runtime verification on the phone and a successful CI build are still pending at this record's creation.
