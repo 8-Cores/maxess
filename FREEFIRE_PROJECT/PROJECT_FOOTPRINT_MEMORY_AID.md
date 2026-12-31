@@ -3139,3 +3139,31 @@ su -c "$BIN"
 - This integration is specifically the currently observed Legacy CCT path (`UsePhysicalCCT=0`). PhysicalCCT is still skipped.
 - Transform rotation/upDirection is not yet integrated. The current supported case is root-parented, world-up Legacy controllers with no meaningful lateral center offset. If the game uses a tilted up vector or nonzero lateral center, the entity is omitted rather than drawn with an assumed orientation.
 - The controller envelope is not a skinned-mesh silhouette. It is a conservative axis-aligned 2D rectangle projected from the root-anchored controller dimensions.
+
+
+## Phase 21BJ — Camera-frame rejection fix, 30 Hz pacing, and pause-aware overlay (2027-01-01)
+
+**Root cause found**
+- The main loop in `TEST_BLOCKS/th_live_reader_binary_probe.c` checked finite/range values in `view[16]`, `proj[16]`, and `rect[4]`, and checked `width/height`, immediately after context resolution.
+- Those stack values were not initialized there: `resolve_camera()`, which fills them, was called only later, after entity enumeration.
+- The premature check could emit `FRAME_CAMERA_INVALID` before acquiring a camera sample. This is the confirmed code-order defect behind the reported error path.
+- Removed the premature validation. Finite, viewport, display-size, and View-matrix checks now run only after successful `resolve_camera()`.
+- Relaxed the View-basis gate from near-unit orthogonality/determinant≈1 to a degeneracy check that tolerates modest scale/skew. All View/Projection elements must still be finite. Live samples are required to validate the remaining limits.
+
+**30 FPS acquisition**
+- Replaced trailing `usleep(33333)` with monotonic absolute-deadline pacing using `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)`.
+- Target cadence is start-to-start at 33,333,333 ns (~30 Hz), including entity enumeration and camera acquisition in the frame budget.
+- Overruns skip accumulated deadlines instead of causing catch-up bursts. Android presentation remains subject to the UI scheduler/display refresh.
+
+**Pause-aware behavior**
+- The root reader checks `dumpsys activity activities` at 2 Hz, recognizing `mResumedActivity`, `topResumedActivity`, and `mFocusedActivity` records for `com.dts.freefireth`.
+- If the game is not the resumed/focused Activity, the reader emits status 5 (`GAME PAUSED`) and does not open the memory driver or sample entities/camera.
+- The Java service hides the overlay View while paused and restores it on the next live frame.
+- This is a foreground/resumed-state approximation of the game's `onPause`, not a callback inside the game process. If dumpsys output cannot be read or no recognized activity-state line exists, the probe fails open. OEM output and multi-window behavior need on-device validation.
+
+**Version/source state**
+- APK version: 0.8.0 / versionCode 8.
+- Native source commit: `62fe6a861cd47658f280d9176b8834304c6dcde4`.
+- Java pause-visibility commit: `94a8a836e81ccfc03d37e13725d0e982a3d9f7bc`.
+- Gradle version commit: `637bb3fe804000afeafe8e6f6a3148f052944b0a`.
+- No on-device runtime confirmation is claimed. CI compilation/package verification remains pending.
