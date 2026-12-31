@@ -3167,3 +3167,5 @@ su -c "$BIN"
 - Java pause-visibility commit: `94a8a836e81ccfc03d37e13725d0e982a3d9f7bc`.
 - Gradle version commit: `637bb3fe804000afeafe8e6f6a3148f052944b0a`.
 - No on-device runtime confirmation is claimed. CI compilation/package verification remains pending.
+
+- UI status detail: the service prefixes native status text with `ROOT READER: `; the pause visibility condition therefore matches the `GAME PAUSED` suffix. A resumed live frame explicitly restores `View.VISIBLE`.
