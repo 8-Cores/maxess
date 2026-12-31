@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "FREEFIRE_PROJECT/ANDROID_PROJECTION_LAB/**"
+      - "FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_jsonl_probe.c"
       - ".github/workflows/ffth-projection-lab.yml"
   workflow_dispatch:
 
