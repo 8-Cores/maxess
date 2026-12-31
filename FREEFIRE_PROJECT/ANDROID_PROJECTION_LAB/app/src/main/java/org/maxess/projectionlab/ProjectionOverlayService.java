@@ -23,6 +23,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -127,7 +128,7 @@ public final class ProjectionOverlayService extends Service {
                         streamClient = client;
                         client.setTcpNoDelay(true);
                         postStreamState("Connected: " + client.getInetAddress().getHostAddress());
-                        InputStream input = client.getInputStream();
+                        InputStream input = new BufferedInputStream(client.getInputStream());
                         while (!client.isClosed() && !stopping) {
                             String line = readBoundedLine(input);
                             if (line == null) break;
@@ -194,6 +195,8 @@ public final class ProjectionOverlayService extends Service {
     }
 
     @Override public void onDestroy() {
+        stopping = true;
+        stopStream();
         removeOverlay();
         super.onDestroy();
     }
