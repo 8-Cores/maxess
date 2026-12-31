@@ -3135,6 +3135,7 @@ su -c "$BIN"
 - Device visual alignment remains pending; CI verifies compilation/package structure, not in-game tracking.
 
 **Remaining evidence boundary**
+- The native method directly establishes the top anchor (`root + effective height`); using root as the lower anchor is provisional until the CharacterController component's own Transform is compared with Player+0x38. dump.cs exposes `UnityEngine.Component.get_transform()` at RVA `0x9D72740`; resolving this native path is the next targeted binary step.
 - This integration is specifically the currently observed Legacy CCT path (`UsePhysicalCCT=0`). PhysicalCCT is still skipped.
 - Transform rotation/upDirection is not yet integrated. The current supported case is root-parented, world-up Legacy controllers with no meaningful lateral center offset. If the game uses a tilted up vector or nonzero lateral center, the entity is omitted rather than drawn with an assumed orientation.
 - The controller envelope is not a skinned-mesh silhouette. It is a conservative axis-aligned 2D rectangle projected from the root-anchored controller dimensions.
