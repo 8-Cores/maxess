@@ -3048,3 +3048,31 @@ su -c "$BIN"
 **Next bounded step**
 - Repeat the local-only read-only dimensions sample across stable gameplay snapshots to verify height/radius/center consistency, and inspect the Player top-position / bounding-anchor path to understand the height-vs-radius relationship. Keep the box synthesis pending until that discrepancy and the up-direction assumption are resolved.
 - No engine calls, writes, hooks, or patches were performed. No final 2D box dimensions are claimed.
+
+
+### 21.58 Phase 21BF — Compare standing and prone local CharacterController samples (2026-12-31)
+
+**New user-supplied runtime sample — standing posture**
+- User explicitly identifies this capture as standing; the preceding Phase 21BD capture was taken while prone.
+- Same process/game context and local object addresses reported: local PlayerNetwork `0x6EBD8000`, legacy controller wrapper `0x80B253D0`, native controller pointer `0x7F1BA1E0`.
+- `USE_PHYSICAL_CCT=0`; Player height override inactive (`PLAYER_HEIGHT_OVERRIDE_ACTIVE=0`). Dormant raw Player override values are height `1.34`, center-Y `0.75`; they are not the active source by flag.
+- Native getter-equivalent height at `+0x64`: `1.34`.
+- Native center at `+0x6C..+0x74`: `(0, 0.75, 0)`.
+- Raw native word at `+0x68`: `0x3E99999A`, float `0.3`. Phase 21BE statically established that `get_radius` loads native `+0x68`; therefore this sample's getter-equivalent radius is `0.3`, despite the probe's generic `RADIUS_FIELD,UNRESOLVED` label. That label only means the probe itself does not assign semantics to the raw word.
+
+**Posture comparison with Phase 21BD prone capture**
+| Parameter | Prone (21BD) | Standing (21BF) |
+|---|---:|---:|
+| Height | 0.90 | 1.34 |
+| Center Y | 0.53 | 0.75 |
+| Radius | 0.50 | 0.30 |
+- This is direct evidence that the native controller dimensions are posture/state-dependent in the observed captures; fixed global dimensions would be incorrect.
+- The height/radius relation is now coherent in both captures: prone `H=0.90, R=0.50`; standing `H=1.34, R=0.30`. The earlier apparent contradiction is resolved by the user's posture clarification, not by changing any offsets.
+- The same native pointer address is reported in both samples. Treat this as same-address evidence, not proof that the object identity/lifetime remained unchanged across all intervening frames; the process and allocation context should be checked in a future repeated sample.
+
+**Geometry consequences**
+- For the observed standing state, capsule parameters are `H=1.34, R=0.30, center=(0,0.75,0)`.
+- For the observed prone state, parameters are `H=0.90, R=0.50, center=(0,0.53,0)`.
+- Do not combine parameters across postures or hardcode either set as universal. A synthesized envelope must sample current local dimensions/state, or establish a reliable posture classifier and map it to validated parameter sets.
+- `get_upDirection_Injected` remains unresolved/not cached in the available sample. World-up alignment is still an assumption to validate before final 3D corner construction.
+- No engine calls, writes, hooks, or patches were performed. No final 2D box dimensions are claimed.
