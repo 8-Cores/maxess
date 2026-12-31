@@ -3104,3 +3104,35 @@ su -c "$BIN"
 - Controller dimensions are read per entity; geometry is an upright controller envelope, not an exact skinned-mesh silhouette.
 - The dead/despawn threshold reflects the observed collapsed dimensions and should be checked against the next device capture.
 - This phase records source implementation only. CI compilation, APK artifact verification, and on-device tracking have not yet been confirmed.
+
+
+## Phase 21BI — Binary root-anchor and frame-coherence correction (2027-01-01)
+
+**Native binary result: Player controller top anchor**
+- Re-opened the project-matched ELF32 ARM `libil2cpp.so` (Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`) and disassembled `Player.GetCharacterControllerTopPosition()` at RVA `0x0684BE0C`.
+- In the active Legacy CharacterController branch, the method calls `Entity.get_Position()` (RVA `0x08101858`) to obtain the Player Transform world position.
+- It then selects effective height: active Player override at `Player+0xB14` when `Player+0xB10` is set; otherwise the CharacterController height getter path through the legacy wrapper at `Player+0x388`.
+- The return Vector3 is assembled as `(root.x, root.y + effectiveHeight, root.z)`. The method does not use `CharacterController.center` to position this top anchor.
+- This directly exposes why the previous renderer's `centerY ± height/2` construction was not aligned to the game's own top anchor. Runtime samples showed standing `H=1.34, centerY=0.75` and prone `H=0.90, centerY=0.53`; both have `centerY - H/2 = 0.08`. The previous box was therefore shifted upward by 0.08 world units relative to the native top-anchor convention.
+- Updated the live overlay bounds to use the native anchor convention for the validated Legacy mode: bottom = Player Transform world position; top = root + effective height. Horizontal center offsets are accepted only when X/Z are within 0.05; otherwise the entity is skipped until Transform rotation is proven and applied.
+
+**Transform root semantics and parent handling**
+- Candidate-A position remains high-confidence world position from Phase 21.13: controlled same-entity movement, stable local baseline, and independent native `Entity → Transform.get_position_Injected` route converge on XYZ at record +0/+4/+8.
+- Parent index `-1` was observed for all 15 entities in the multi-entity snapshot and all 8 entities in the world-position/view capture. The live APK reader now requires parent index `-1`; it no longer silently treats a non-root record's local position as world position.
+- Full 0x30-byte Transform records and the corresponding parent value are read in a single record snapshot; the Transform native pointer, hierarchy pointer, and index are rechecked before accepting the position.
+- The +0x10..+0x1C region has quaternion-like runtime values, but its exact quaternion field semantics/order remain unproven. The renderer does not use it yet.
+
+**Camera-frame coherence**
+- The previous reader sampled View/Projection before enumerating entities, increasing time skew between camera and entity positions.
+- The reader now samples the contiguous 0x80-byte View+Projection block after entity sampling in one read and validates the View 3×3 basis (near-unit axes, near-orthogonal axes, determinant magnitude near 1). Frames failing this structural check are discarded.
+- The historical View dirty byte was 1 in every sample while View changed; it is not treated as a stale flag. This filter checks matrix structure only and does not invoke Unity's refresh path.
+- Controller height/radius/center are now read as one contiguous 0x14-byte native snapshot, and the native controller pointer is rechecked after the read.
+
+**Source/build correction**
+- The preceding source cleanup accidentally removed `get_candidate_xyz()` while leaving its call site. GitHub Actions run `53052036275` failed with the compiler error “call to undeclared function get_candidate_xyz”. Restored the Candidate-A reader and added explicit root-parent gating.
+- Current change set is source-level; wait for CI to verify the APK build. Device visual alignment remains pending.
+
+**Remaining evidence boundary**
+- This integration is specifically the currently observed Legacy CCT path (`UsePhysicalCCT=0`). PhysicalCCT is still skipped.
+- Transform rotation/upDirection is not yet integrated. The current supported case is root-parented, world-up Legacy controllers with no meaningful lateral center offset. If the game uses a tilted up vector or nonzero lateral center, the entity is omitted rather than drawn with an assumed orientation.
+- The controller envelope is not a skinned-mesh silhouette. It is a conservative axis-aligned 2D rectangle projected from the root-anchored controller dimensions.
