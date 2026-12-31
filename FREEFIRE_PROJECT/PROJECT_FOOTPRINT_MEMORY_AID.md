@@ -3004,7 +3004,7 @@ su -c "$BIN"
 
 **Runtime sample**
 - User ran `legacy_character_controller_native_fields_probe.c` against `com.dts.freefireth`; the probe reported 62 dictionary entries, backing array length 89, and local PlayerNetwork at dictionary index 20 (object `0x6EBD8000`).
-- Local Player state: `USE_PHYSICAL_CCT=0`; legacy CharacterController managed wrapper `0x80B253D0); cached native pointer `0x7F1BA1E0), mapped as `rw-p,[anonymous]`.
+- Local Player state: `USE_PHYSICAL_CCT=0`; legacy CharacterController managed wrapper `0x80B253D0`; cached native pointer `0x7F1BA1E0`, mapped as `rw-p,[anonymous]`.
 - `PLAYER_HEIGHT_OVERRIDE_ACTIVE=0`. Raw override values were height 1.34 and center-Y 0.75, but these are dormant and MUST NOT be used as effective dimensions in this sample.
 - Native height at the statically established native offset `+0x64` was read successfully as `0.9`.
 - Native center at `+0x6C/+0x70/+0x74` was read successfully as `(0, 0.53, 0)`.
