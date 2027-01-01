@@ -3420,3 +3420,35 @@ su -c "$BIN"
 - Uploaded artifact: `ffth-2d-box-renderer-lab-debug-apk` (27,813 bytes), artifact ID `18377994777`.
 - Run page: https://github.com/8-Cores/maxess/actions/runs/53083403537
 - This confirms source compilation, APK packaging, and the workflow's APK verification step. It does not establish runtime anchor validity, camera equivalence, or visual alignment on the device.
+
+
+## Phase 21BR — Split root/hip parent diagnostics after first on-device IFix run (2027-01-01)
+
+**Observed device frame supplied by user**
+```
+LIVE IFIX 2-ANCHOR PID 15339 BOXES 0 DICT 47 TARGET 30 HZ
+ANCHORS 0/15 CHILD REJECT 15
+VIEW DIRTY 1 PROJ DIRTY 0 DRAWN 0
+```
+
+**Interpretation**
+- The reader produced 15 complete finite root/hip anchor pairs from the 15 eligible remote records. Thus the Player root and hip-node pointer/read chains resolved for these records.
+- All 15 pairs were rejected by the conservative parent gate because at least one of the two parent indices was not `-1`.
+- The counters do not identify whether the root, hip, or both were parented. Do not infer that the root is parentless from this aggregate.
+- `BOXES 0` and `DRAWN 0` are expected consequences of the gate; this frame provides no evidence about the correctness of the new screen-space formula or camera projection.
+- `VIEW DIRTY 1` is not the cause of the zero boxes; the frame was accepted and reported.
+
+**Diagnostic refinement**
+- Updated `ProjectionOverlayService.java` to report separately:
+  - `ROOT -1 n/total`: count of root records whose parent index is -1;
+  - `HIP -1 n/total`: count of hip records whose parent index is -1;
+  - `HIP PARENT min..max`: observed range of non-root hip parent indices;
+  - `SAMPLE root/hip`: first valid pair's exact parent indices.
+- This is a Java-only diagnostics change; the native protocol remains version 2 and entity records remain 40 bytes.
+- New commit: `4fcb5d080620a5a521fb12392e60d8c7e439a153`.
+- No build for this diagnostic-only commit has yet been observed; do not install an APK built from the earlier Phase 21BQ commit expecting these new counters.
+
+**Next engineering gate**
+- Re-run with the diagnostic build and determine whether root records are parentless while hip records are children, or whether both are parented.
+- If hip is a child, preserve the rejection gate. Next inspect the actual parent-index chain and associated 0x30 records in the same hierarchy, with stable pointer/index revalidation. Establish record layout and local-to-world composition from the binary/native implementation or controlled runtime correlation before enabling projection.
+- Do not simply remove the parent gate, add the root position to raw hip XYZ, or treat parent indices as direct Transform array indices without confirming the hierarchy's storage semantics.
