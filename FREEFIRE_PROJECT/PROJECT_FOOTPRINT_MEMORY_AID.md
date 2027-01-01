@@ -3241,3 +3241,27 @@ su -c "$BIN"
 **Evidence boundary**
 - Static metadata and ARM32 wrapper disassembly only. No runtime icall pointer, native handler address, Collider.bounds value, or CharacterController-to-Player Transform equivalence is yet claimed.
 - No APK or runtime drawing code was changed in this phase.
+
+
+## Phase 21BM — Resolve the upDirection binding and archive the CCT icall cache probe (2027-01-01)
+
+**Additional static result**
+- `CharacterController.get_upDirection()` is declared at RVA `0x09DE9380`; its injected binding is `get_upDirection_Injected(out Vector3)` at RVA `0x09DE93FC`.
+- ARM32 disassembly shows the injected wrapper lazily resolves `UnityEngine.CharacterController::get_upDirection_Injected(UnityEngine.Vector3&)` (libil2cpp RVA `0x00C279B8`) and caches its function pointer at libil2cpp RVA `0x0A5C170C`.
+- This completes the static identification of the cache slot needed to check whether the target runtime has resolved the controller up-direction binding. It does not establish the live up vector.
+
+**Archived read-only probe**
+- Added `FREEFIRE_PROJECT/TEST_BLOCKS/unity_cct_bounds_icall_probe.c`.
+- Commit: `deb69d462a9bdcd88bdf79953d71029bab26a027`.
+- It reuses the existing driver and local PlayerNetwork discovery path; reads the local Legacy CharacterController wrapper/native pointer and the already-established height/radius/center fields.
+- It reads, but never invokes, four internal-call cache slots:
+  - radius: `libil2cpp + 0x0A5C16B8`
+  - Collider.bounds: `libil2cpp + 0x0A5C16A8`
+  - Component.get_transform: `libil2cpp + 0x0A5C006C`
+  - CharacterController.get_upDirection_Injected: `libil2cpp + 0x0A5C170C`
+- For each non-null cache pointer it reports the pointer, its delta from the loaded libunity base, and the containing process mapping. It also reports native radius from the getter-confirmed native offset +0x68.
+- No Unity method is invoked; no game memory is written; no hooks or patches are installed.
+
+**Status**
+- Source upload was fetched back from the exact repository path and its stored content was verified. No Android device run or runtime output is claimed.
+- Next action: run this one probe. If the Collider.bounds or Component.get_transform cache is populated, use the returned libunity target for focused ARM32 disassembly. If either is null, record it as unresolved/not cached and do not attempt to call it from the external reader.
