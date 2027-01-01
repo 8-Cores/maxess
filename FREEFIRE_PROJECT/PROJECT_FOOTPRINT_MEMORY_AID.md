@@ -2139,12 +2139,14 @@ For records whose parent index is `-1`, the probe computes the best-fit segment 
 ### Termux execution
 
 ```sh
-cat > "$HOME/th_shadowstate_transform_correlation_probe.c" <<'EOF'
-[Use the committed source file from FREEFIRE_PROJECT/TEST_BLOCKS; do not hand-edit its constants.]
-EOF
-clang -O2 -Wall -Wextra -std=c11 "$HOME/th_shadowstate_transform_correlation_probe.c" -o "$HOME/th_shadowstate_transform_correlation_probe" -lm
+curl -fL --retry 3 \
+  "https://raw.githubusercontent.com/8-Cores/maxess/main/FREEFIRE_PROJECT/TEST_BLOCKS/th_shadowstate_transform_correlation_probe.c" \
+  -o "$HOME/th_shadowstate_transform_correlation_probe.c" &&
+clang -O2 -Wall -Wextra -std=c11 \
+  "$HOME/th_shadowstate_transform_correlation_probe.c" \
+  -o "$HOME/th_shadowstate_transform_correlation_probe" -lm &&
 su -c "$HOME/th_shadowstate_transform_correlation_probe"
 ```
 
-The source is committed in the test-block directory. For the actual run, retrieve that exact file from the repository rather than copying the placeholder heredoc above.
+The block downloads the exact committed source, compiles it, and runs it with root privileges.
 
