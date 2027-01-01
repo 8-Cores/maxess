@@ -2108,3 +2108,43 @@ The remaining caller question was resolved by following the arguments in PlayerN
 
 **Caller-side conclusion:** the resolved ShadowState interpolation path operates on the Transform selected by Player.BGHMOOBGDFH for the current Player state. In ordinary states this is the Player's ordinary Transform; flight/parachuting states can route the update to a state-specific Transform. Therefore do not assume the passed Transform is invariant across all movement states, and do not use the local camera Transform as a substitute.
 
+
+
+## 34. Read-only ShadowState ↔ cached Transform correlation probe prepared (2027-01-01)
+
+Added `FREEFIRE_PROJECT/TEST_BLOCKS/th_shadowstate_transform_correlation_probe.c` (source commit `6cd37638455c326db6e6f7f215ddf7a59b15dfc2`).
+
+### Purpose
+
+Perform a bounded runtime numeric correlation for the already statically resolved position path in §33, using the existing Termux native reader and driver interface. It enumerates the current PlayerNetwork replication entries and samples, for each readable entity:
+
+- `PlayerNetwork.m_ShadowState` pointer at `+0x1DB8`;
+- first replicated position Vector3 at ShadowState `+0x1C`;
+- second replicated position Vector3 at ShadowState `+0x28`;
+- cached Transform chain from Player `+0x38` → managed Transform native pointer `+0x08` → native Transform hierarchy/index;
+- Candidate-A first three floats from the Transform hierarchy's `0x30)-byte record and its parent index.
+
+For records whose parent index is `-1`, the probe computes the best-fit segment parameter `alpha = dot(T-A,B-A)/|B-A|²`, the unbounded segment residual, the clamped `[0,1]` residual, and distances from the observed Transform tuple to both ShadowState samples. It emits the raw XYZ tuples with dictionary index and object/Transform pointers for traceability.
+
+### Capture constraints and interpretation
+
+- Run only while entities are in ordinary grounded movement. Exclude flight, parachuting, catapult/mount, and other special Transform states, because `Player.BGHMOOBGDFH` can select a state-specific Transform.
+- The probe samples 12 times at 250 ms intervals. Keep the test scene stable and include at least one remote PlayerNetwork entity with visible movement; avoid changing match/scene during capture.
+- `parent_index == -1` is a root-record candidate based on the established hierarchy observations; the probe does not independently prove world-space semantics.
+- A low residual with alpha in `[0,1]` across repeated samples supports numerical correspondence between the two ShadowState samples and Candidate-A Transform XYZ. It does **not** directly trace the runtime call to `KIIBFPECEFO`, read the actual render ratio, or prove the exact selected Transform in special states.
+- The cached Transform field is used as the ordinary-state comparison target. The test does not invoke `BGHMOOBGDFH`, `GetRenderLerpRatio`, Unity APIs, or any game method.
+- All reads use the existing `/dev/phmeop` read-only path and exact-size ioctl return validation. No memory writes, hooks, patches, engine calls, overlay drawing, or anti-cheat modifications.
+- Runtime execution and compiler validation are **pending**. Do not treat the source addition as a passing test.
+
+### Termux execution
+
+```sh
+cat > "$HOME/th_shadowstate_transform_correlation_probe.c" <<'EOF'
+[Use the committed source file from FREEFIRE_PROJECT/TEST_BLOCKS; do not hand-edit its constants.]
+EOF
+clang -O2 -Wall -Wextra -std=c11 "$HOME/th_shadowstate_transform_correlation_probe.c" -o "$HOME/th_shadowstate_transform_correlation_probe" -lm
+su -c "$HOME/th_shadowstate_transform_correlation_probe"
+```
+
+The source is committed in the test-block directory. For the actual run, retrieve that exact file from the repository rather than copying the placeholder heredoc above.
+
