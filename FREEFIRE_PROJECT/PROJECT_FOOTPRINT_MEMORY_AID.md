@@ -3704,7 +3704,7 @@ The root-vs-ShadowState runtime excerpt supports parentless root XYZ as a world-
 - Captures each Transform's native hierarchy pointer, index, matrix-list pointer, parent-list pointer, 0x30-byte record, and parent index.
 - Computes a candidate child-to-world composition using each ancestor record's position, quaternion, and scale, traversing parent indices until -1. This mirrors the TRS composition pattern present in the external examples source, but is not yet validated against Unity's actual Transform world-position getter.
 - Emits root XYZ, hip local XYZ, candidate hip world XYZ, parent depth, root-to-hip distance, and root-vs-ShadowState segment error for up to 120 samples at about 10 Hz.
-- Rechecks each managed/native/hierarchy/index chain during acquisition. It performs no writes, hooks, managed method invocation, camera access, protocol/renderer/APK changes.
+- Rechecks each managed/native/hierarchy/index chain during acquisition and revalidates the Player root, Hip node, and Hip Transform references after composition. It also reports whether root and hip use the same hierarchy. It performs no writes, hooks, managed method invocation, camera access, protocol/renderer/APK changes.
 
 **Interpretation boundary**
 
