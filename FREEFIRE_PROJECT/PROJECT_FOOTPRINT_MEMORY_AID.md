@@ -13,7 +13,7 @@
 **Document type:** Continuity brief / working memory / test-context ledger  
 **Current project root:** `/FREEFIRE PROJECT/com.dts.freefireth/`  
 **Current target:** `com.dts.freefireth` — Free Fire TH, ARMv7 / ELF32  
-**Last consolidated:** 2026-12-31
+**Last consolidated:** 2027-01-01
 **Status:** Phases 1–4 and synthesis are closed for their defined scopes. Broad offset auditing is frozen. The target is a user-described noncompetitive experimental simulation; continue bounded analysis in that test context, with the parent objective controlling task selection.
 
 ---
@@ -2033,3 +2033,65 @@ Scope and evidence boundary:
 - Build/run is intended from Termux with Clang and no external library dependency.
 
 Next action: user downloads the committed source to `$HOME/ffth_camera`, compiles it with Clang, and runs the demo. Record compiler/runtime output before changing the renderer.
+
+
+## 33. ShadowState → Transform render interpolation path resolved by ARM32 disassembly (2027-01-01)
+
+Exact source set: current dump.cs and the matching working libil2cpp.so (ELF32 ARM EABI5; Build ID 6cc3f7107c35930334b4337ea37bb0760d1dfb37). All native addresses below are RVAs. Disassembly was performed in ARM mode with llvm-objdump --triple=armv7-none-linux-gnueabi.
+
+### 33.1 Correct ShadowState field layout
+
+The current dump.cs declaration for PlayerNetwork.FNIOKOCMLBN : ShadowStateBase (TypeDefIndex 34707) is:
+
+| Offset | Type | Field |
+|---:|---|---|
+| +0x1C | Vector3 | NKJJDGNCAMB |
+| +0x28 | Vector3 | ANAIGJIFOAK |
+| +0x34 | Quaternion | NAOHCOCPGBI |
+| +0x44 | Quaternion | EENNOFPPBCF |
+| +0x54 | Quaternion | BMBGKBKAGEL |
+| +0x64 | Quaternion | ANGAOLADDGK |
+| +0x74 | Player.FMMPPDGAMIJ | HHDLLIIBKFA |
+| +0x78 | JKLBHBEFFAI | IJICOAMBKOM |
+| +0x7C | float | OHLCEMNDLCE |
+| +0x80 | float | HCKGIMLMFFL |
+| +0x84 | Vector3 | ICHPJPPENFM |
+| +0x90 | uint | NCDDKNLPCIA |
+| +0x94 | Vector3 | AGDENOIDKLC |
+| +0xA0 | Vector3 | NMMFFPCDEFI |
+| +0xAC | int | MJNOJPAJPOM |
+| +0xB0 | uint | KFEEICGAEGI |
+
+**Correction:** any earlier working note that described +0x34 and +0x44 as Vector3 fields is wrong. They are Quaternion fields in the current dump. The two position vectors relevant to the resolved interpolation path are at +0x1C and +0x28.
+
+### 33.2 KIIBFPECEFO — direct replication-state application
+
+- Method RVA: 0x6CB9B9C; signature in dump: KIIBFPECEFO(Transform, float, float).
+- Its caller is PlayerNetwork.OnUpdate at RVA 0x6CA8150; one conditional branch calls KIIBFPECEFO at 0x6CA8FCC. The sibling branch calls EBKBGJNEDKL at 0x6CA8FB4.
+- The method reads m_ShadowState from PlayerNetwork +0x1DB8. It preserves the incoming Transform argument in a stack local at sp+0x24, then reloads that exact pointer before the native Transform setter calls. This resolves the apparent register ambiguity in the first-pass reading: the Transform receiver is not a Quaternion component.
+- Rotation path:
+  1. Load the two Quaternion samples from ShadowState +0x34 and +0x44.
+  2. Call the wrapper at 0x52B7918, which resolves to Unity Quaternion.Slerp at 0x9D66668.
+  3. Pass the resulting four-component Quaternion to the wrapper at 0x52AB8D8, which resolves to Transform.set_rotation(Quaternion) at 0x9D817D8.
+- Position path:
+  1. Load the two Vector3 samples from ShadowState +0x1C and +0x28.
+  2. Compute the component-wise difference and linearly interpolate from the first sample toward the second using the supplied render ratio. The ratio is clamped to [0,1] in this path.
+  3. Pass the resulting Vector3 to the wrapper at 0x52AB8B8, which resolves to Transform.set_position(Vector3) at 0x9D814D4.
+- After applying the transform, the method calls RVA 0x6940720, identified in dump as PostParachutingTransformChange(Transform, float), with the same Transform and the delta-time argument.
+
+**Conclusion:** this is a confirmed native implementation path that applies interpolated ShadowState rotation and position samples to the supplied Transform. The data path is not inferred from field names alone: field types/offsets are declared in dump.cs, the Slerp and Transform setter targets are identified by their exact native RVAs, and the call/register flow in KIIBFPECEFO connects them. This closes the static question of whether the replicated ShadowState samples feed a Transform position update.
+
+### 33.3 Related methods distinguished
+
+- EBLJJFIIHMP (0x6CB907C) has a Transform + ratio + Quaternion signature and its inspected setter path calls Transform.set_rotation; it is a rotation-specific sibling, not the source of the two ShadowState position samples established above.
+- EBKBGJNEDKL (0x6CB9420) is the other conditional OnUpdate branch. It obtains a Transform position, performs its own position calculation using a separate state/component path, calls Transform.set_position, and then calls PostParachutingTransformChange. Do not merge its separate state offsets with the ShadowState layout in §33.1.
+- ComputePosition (0x6CA8A0C) remains excluded as a generic replication-position source: its previously inspected setter path belongs to the catapult/mount branch.
+
+### 33.4 Evidence boundary and next decision
+
+- **Static native path: confirmed.** ShadowState Vector3 samples at +0x1C/+0x28 feed a clamped linear interpolation and Transform.set_position; Quaternion samples at +0x34/+0x44 feed Quaternion.Slerp and Transform.set_rotation.
+- **Runtime correspondence: not yet revalidated by a dedicated capture.** This disassembly proves the code path and dataflow, not that every remote entity/frame enters this branch, nor that a particular observed Transform is the entity's root Transform in every state.
+- The Transform parameter is supplied by the caller. Do not substitute the local camera Transform or assume the method is called for every component.
+- No new offset-discovery probe is justified for this static question. The next useful validation, if required by the parent objective, is a bounded runtime correlation of the already-known ShadowState samples against the exact Transform argument/path for one controlled remote PlayerNetwork entity; preserve the distinction between static proof and runtime execution.
+- No memory writes, hooks, patches, engine calls, or anti-cheat modifications are part of this analysis.
+
