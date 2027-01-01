@@ -151,6 +151,10 @@ public final class ProjectionOverlayService extends Service {
                                 "  TARGET 30 HZ" +
                                 "\nANCHORS " + frame.entities.size() + "/" + frame.anchorRecords +
                                 "  CHILD REJECT " + frame.parentRejected +
+                                "\nROOT -1 " + frame.rootParentless + "/" + frame.anchorRecords +
+                                "  HIP -1 " + frame.hipParentless + "/" + frame.anchorRecords +
+                                "\nHIP PARENT " + frame.hipParentMin + ".." + frame.hipParentMax +
+                                "  SAMPLE " + frame.rootParentSample + "/" + frame.hipParentSample +
                                 "\nVIEW DIRTY " + frame.viewDirty +
                                 "  PROJ DIRTY " + frame.projectionDirty;
                         postLiveFrame(frame, state);
@@ -209,6 +213,9 @@ public final class ProjectionOverlayService extends Service {
 
         List<Entity> entities = new ArrayList<>(count);
         int anchorRecords = 0, parentRejected = 0;
+        int rootParentless = 0, hipParentless = 0;
+        int hipParentMin = Integer.MAX_VALUE, hipParentMax = Integer.MIN_VALUE;
+        int rootParentSample = Integer.MIN_VALUE, hipParentSample = Integer.MIN_VALUE;
         byte[] record = new byte[ENTITY_BYTES];
         for (int i = 0; i < count; i++) {
             in.readFully(record);
@@ -222,6 +229,16 @@ public final class ProjectionOverlayService extends Service {
                     !finite(rx) || !finite(ry) || !finite(rz) ||
                     !finite(hx) || !finite(hy) || !finite(hz)) continue;
             anchorRecords++;
+            if (rootParent == -1) rootParentless++;
+            if (hipParent == -1) hipParentless++;
+            if (anchorRecords == 1) {
+                rootParentSample = rootParent;
+                hipParentSample = hipParent;
+            }
+            if (hipParent != -1) {
+                hipParentMin = Math.min(hipParentMin, hipParent);
+                hipParentMax = Math.max(hipParentMax, hipParent);
+            }
             /* A parented Transform record may contain local rather than world
              * position. Do not invent a hierarchy composition. */
             if (rootParent != -1 || hipParent != -1) {
@@ -232,7 +249,10 @@ public final class ProjectionOverlayService extends Service {
         }
         return new Snapshot(status, pid, camera, dictionaryCount, viewDirty,
                 projectionDirty, view, projection, viewport, width, height,
-                anchorRecords, parentRejected, entities);
+                anchorRecords, parentRejected, rootParentless, hipParentless,
+                hipParentMin == Integer.MAX_VALUE ? -1 : hipParentMin,
+                hipParentMax == Integer.MIN_VALUE ? -1 : hipParentMax,
+                rootParentSample, hipParentSample, entities);
     }
 
     private static float[] getFloats(ByteBuffer b, int count) throws IOException {
@@ -454,17 +474,24 @@ public final class ProjectionOverlayService extends Service {
     private static final class Snapshot {
         final int status,pid,camera,dictionaryCount,viewDirty,projectionDirty,width,height;
         final int anchorRecords,parentRejected;
+        final int rootParentless,hipParentless,hipParentMin,hipParentMax;
+        final int rootParentSample,hipParentSample;
         final float[] view,projection,viewport;
         final List<Entity> entities;
         Snapshot(int st,int id,int cam,int dict,int vd,int pd,float[] v,float[] p,
-                float[] vp,int w,int h,int ar,int pr,List<Entity> e) {
+                float[] vp,int w,int h,int ar,int pr,int rpl,int hpl,
+                int hpmin,int hpmax,int rps,int hps,List<Entity> e) {
             status=st;pid=id;camera=cam;dictionaryCount=dict;viewDirty=vd;
             projectionDirty=pd;view=v;projection=p;viewport=vp;width=w;height=h;
-            anchorRecords=ar;parentRejected=pr;entities=e;
+            anchorRecords=ar;parentRejected=pr;
+            rootParentless=rpl;hipParentless=hpl;
+            hipParentMin=hpmin;hipParentMax=hpmax;
+            rootParentSample=rps;hipParentSample=hps;entities=e;
         }
         static Snapshot error(int status) {
             return new Snapshot(status,0,0,0,0,0,new float[16],new float[16],
-                    new float[4],1,1,0,0,new ArrayList<>());
+                    new float[4],1,1,0,0,0,0,-1,-1,
+                    Integer.MIN_VALUE,Integer.MIN_VALUE,new ArrayList<>());
         }
         String errorText() {
             switch(status) {
