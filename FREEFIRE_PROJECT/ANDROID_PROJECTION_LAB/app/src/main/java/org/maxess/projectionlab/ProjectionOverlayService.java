@@ -145,10 +145,12 @@ public final class ProjectionOverlayService extends Service {
                             postLiveStatus("ROOT READER: " + frame.errorText());
                             continue;
                         }
-                        String state = "LIVE BOUNDS  PID " + frame.pid +
+                        String state = "LIVE IFIX 2-ANCHOR  PID " + frame.pid +
                                 "  BOXES " + frame.entities.size() +
                                 "  DICT " + frame.dictionaryCount +
                                 "  TARGET 30 HZ" +
+                                "\nANCHORS " + frame.entities.size() + "/" + frame.anchorRecords +
+                                "  CHILD REJECT " + frame.parentRejected +
                                 "\nVIEW DIRTY " + frame.viewDirty +
                                 "  PROJ DIRTY " + frame.projectionDirty;
                         postLiveFrame(frame, state);
@@ -194,7 +196,7 @@ public final class ProjectionOverlayService extends Service {
         int viewDirty = (b.get() & 0xFF);
         int projectionDirty = Byte.toUnsignedInt(b.get());
         b.getShort();
-        if (magic != FRAME_MAGIC || version != 1 || headerBytes != FRAME_HEADER_BYTES)
+        if (magic != FRAME_MAGIC || version != 2 || headerBytes != FRAME_HEADER_BYTES)
             throw new IOException("BINARY_PROTOCOL_MISMATCH");
         if (status != 0) return Snapshot.error(status);
         if (width <= 0 || height <= 0) throw new IOException("INVALID_DISPLAY_SIZE");
@@ -206,23 +208,31 @@ public final class ProjectionOverlayService extends Service {
         if (count < 0 || count > MAX_ENTITIES) throw new IOException("INVALID_ENTITY_COUNT");
 
         List<Entity> entities = new ArrayList<>(count);
+        int anchorRecords = 0, parentRejected = 0;
         byte[] record = new byte[ENTITY_BYTES];
         for (int i = 0; i < count; i++) {
             in.readFully(record);
             ByteBuffer e = ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN);
             int dictionaryIndex = e.getInt();
             int entityFlags = e.getInt();
-            float x = e.getFloat(), y = e.getFloat(), z = e.getFloat();
-            float bodyHeight = e.getFloat(), radius = e.getFloat();
-            float cx = e.getFloat(), cy = e.getFloat(), cz = e.getFloat();
-            if ((entityFlags & 4) == 0 || !finite(bodyHeight) || !finite(radius) ||
-                    bodyHeight <= 0f || radius <= 0f ||
-                    !finite(cx) || !finite(cy) || !finite(cz) ||
-                    Math.abs(cx) > 0.05f || Math.abs(cz) > 0.05f) continue;
-            entities.add(makeEntity(dictionaryIndex, x, y, z, bodyHeight, radius));
+            float rx = e.getFloat(), ry = e.getFloat(), rz = e.getFloat();
+            float hx = e.getFloat(), hy = e.getFloat(), hz = e.getFloat();
+            int rootParent = e.getInt(), hipParent = e.getInt();
+            if ((entityFlags & 3) != 3 ||
+                    !finite(rx) || !finite(ry) || !finite(rz) ||
+                    !finite(hx) || !finite(hy) || !finite(hz)) continue;
+            anchorRecords++;
+            /* A parented Transform record may contain local rather than world
+             * position. Do not invent a hierarchy composition. */
+            if (rootParent != -1 || hipParent != -1) {
+                parentRejected++;
+                continue;
+            }
+            entities.add(makeEntity(dictionaryIndex, rx, ry, rz, hx, hy, hz));
         }
         return new Snapshot(status, pid, camera, dictionaryCount, viewDirty,
-                projectionDirty, view, projection, viewport, width, height, entities);
+                projectionDirty, view, projection, viewport, width, height,
+                anchorRecords, parentRejected, entities);
     }
 
     private static float[] getFloats(ByteBuffer b, int count) throws IOException {
@@ -234,21 +244,10 @@ public final class ProjectionOverlayService extends Service {
         return out;
     }
 
-    private static Entity makeEntity(int index, float x, float y, float z,
-            float height, float radius) {
-        /* Top follows Player.GetCharacterControllerTopPosition in Legacy-CCT mode.
-         * Bottom=root is the current provisional lower anchor; controller Transform
-         * equivalence still requires a separate Component.get_transform check. */
-        float centerX = x, centerZ = z;
-        float bottom = y;
-        float top = y + height;
-        float[][] corners = new float[][] {
-            {centerX-radius,bottom,centerZ-radius}, {centerX+radius,bottom,centerZ-radius},
-            {centerX+radius,bottom,centerZ+radius}, {centerX-radius,bottom,centerZ+radius},
-            {centerX-radius,top,centerZ-radius}, {centerX+radius,top,centerZ-radius},
-            {centerX+radius,top,centerZ+radius}, {centerX-radius,top,centerZ+radius}
-        };
-        return new Entity("#" + index, "TARGET", Color.rgb(70, 220, 150), corners);
+    private static Entity makeEntity(int index,
+            float rx, float ry, float rz, float hx, float hy, float hz) {
+        return new Entity("#" + index, "TARGET", Color.rgb(70, 220, 150),
+                new float[] {rx, ry, rz}, new float[] {hx, hy, hz});
     }
 
     private File stageBundledReader() throws IOException {
@@ -352,13 +351,15 @@ public final class ProjectionOverlayService extends Service {
                     getHeight() / (float)snapshot.height);
             int drawn=0;
             for (Entity entity : snapshot.entities) {
-                float[] bounds=projectBounds(entity.corners,snapshot);
+                float[] bounds=projectPatchBounds(entity.root,entity.hip,snapshot);
                 if (bounds==null) continue;
                 rect.set(bounds[0],bounds[1],bounds[2],bounds[3]);
                 if (rect.width()<1f || rect.height()<1f) continue;
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2f);
                 paint.setColor(entity.color);
+                /* IFix's first point is screen top-center; the next is box top-center. */
+                canvas.drawLine(snapshot.width*0.5f,0f,bounds[4],bounds[1],paint);
                 canvas.drawRect(rect,paint);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(16f);
@@ -370,71 +371,58 @@ public final class ProjectionOverlayService extends Service {
             canvas.restore();
             status(canvas,liveStatus+"  DRAWN "+drawn,0xFFBDE8CE);
         }
-        private float[] projectBounds(float[][] corners, Snapshot s) {
-            final float wEpsilon = 0.0001f;
-            final int[][] edges = {
-                {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},
-                {6,7},{7,4},{0,4},{1,5},{2,6},{3,7}
-            };
-            float[][] clipCorners = new float[8][];
-            for (int i=0;i<8;i++) {
-                float[] world = {corners[i][0],corners[i][1],corners[i][2],1f};
-                clipCorners[i] = mul(s.projection, mul(s.view, world));
-                if (!finite(clipCorners[i][3])) return null;
-            }
-            float[] bounds = {
-                Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
-                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY
-            };
-            boolean any = false;
-            for (int[] edge : edges) {
-                float[] a = clipCorners[edge[0]].clone();
-                float[] b = clipCorners[edge[1]].clone();
-                boolean aBehind = a[3] <= wEpsilon;
-                boolean bBehind = b[3] <= wEpsilon;
-                if (aBehind && bBehind) continue;
-                if (aBehind != bBehind) {
-                    float denominator = b[3] - a[3];
-                    if (!finite(denominator) || Math.abs(denominator) < 1.0e-12f)
-                        continue;
-                    float t = (wEpsilon - a[3]) / denominator;
-                    t = Math.max(0f, Math.min(1f, t));
-                    float[] cut = new float[4];
-                    for (int k=0;k<4;k++) cut[k] = a[k] + (b[k]-a[k])*t;
-                    cut[3] = wEpsilon;
-                    if (aBehind) a = cut; else b = cut;
-                }
-                any |= includeClipPoint(a, s, bounds);
-                any |= includeClipPoint(b, s, bounds);
-            }
-            if (!any || !finite(bounds[0]) || !finite(bounds[1]) ||
-                    !finite(bounds[2]) || !finite(bounds[3])) return null;
-            float vpLeft=s.viewport[0]*s.width;
-            float vpRight=(s.viewport[0]+s.viewport[2])*s.width;
-            float vpTop=(1f-s.viewport[1]-s.viewport[3])*s.height;
-            float vpBottom=(1f-s.viewport[1])*s.height;
-            if (bounds[2]<vpLeft || bounds[0]>vpRight ||
-                    bounds[3]<vpTop || bounds[1]>vpBottom) return null;
-            bounds[0]=Math.max(bounds[0],vpLeft);
-            bounds[2]=Math.min(bounds[2],vpRight);
-            bounds[1]=Math.max(bounds[1],vpTop);
-            bounds[3]=Math.min(bounds[3],vpBottom);
-            return bounds;
+        private float[] projectPatchBounds(float[] root, float[] hip, Snapshot s) {
+            /* IFix anchors: Player Transform +0.69 and GetHipTF -0.69 on world Y. */
+            float[] topWorld = {root[0], root[1] + 0.69f, root[2], 1f};
+            float[] bottomWorld = {hip[0], hip[1] - 0.69f, hip[2], 1f};
+            float[] topClip = mul(s.projection, mul(s.view, topWorld));
+            float[] bottomClip = mul(s.projection, mul(s.view, bottomWorld));
+            if (!finite(topClip[3]) || !finite(bottomClip[3]) ||
+                    topClip[3] <= 0.1f || bottomClip[3] <= 0.1f) return null;
+
+            float[] top = toScreen(topClip, s);
+            float[] bottom = toScreen(bottomClip, s);
+            if (top == null || bottom == null) return null;
+
+            float boxHeight = Math.abs(top[1] - bottom[1]);
+            if (!finite(boxHeight) || boxHeight <= 2f) return null;
+            float centerX = (top[0] + bottom[0]) * 0.5f;
+            float halfWidth = Math.max(0.26f * boxHeight,
+                    0.5f * Math.abs(top[0] - bottom[0]) + 0.1f * boxHeight);
+            float left = centerX - halfWidth;
+            float right = centerX + halfWidth;
+            float topY = Math.min(top[1], bottom[1]);
+            float bottomY = Math.max(top[1], bottom[1]);
+
+            float vpLeft = s.viewport[0] * s.width;
+            float vpRight = (s.viewport[0] + s.viewport[2]) * s.width;
+            float vpTop = (1f - s.viewport[1] - s.viewport[3]) * s.height;
+            float vpBottom = (1f - s.viewport[1]) * s.height;
+            if (right < vpLeft || left > vpRight ||
+                    bottomY < vpTop || topY > vpBottom) return null;
+            left = Math.max(left, vpLeft);
+            right = Math.min(right, vpRight);
+            topY = Math.max(topY, vpTop);
+            bottomY = Math.min(bottomY, vpBottom);
+            if (!finite(left) || !finite(right) || !finite(topY) ||
+                    !finite(bottomY) || right <= left || bottomY <= topY) return null;
+            return new float[] {left, topY, right, bottomY, centerX};
         }
-        private boolean includeClipPoint(float[] clip, Snapshot s, float[] bounds) {
-            if (!finite(clip[3]) || clip[3] <= 0f) return false;
-            float nx=clip[0]/clip[3], ny=clip[1]/clip[3];
-            if (!finite(nx) || !finite(ny)) return false;
-            float u=s.viewport[0]+(nx+1f)*0.5f*s.viewport[2];
-            float vb=s.viewport[1]+(ny+1f)*0.5f*s.viewport[3];
-            float sx=u*s.width, sy=(1f-vb)*s.height;
-            if (!finite(sx) || !finite(sy)) return false;
-            bounds[0]=Math.min(bounds[0],sx);
-            bounds[1]=Math.min(bounds[1],sy);
-            bounds[2]=Math.max(bounds[2],sx);
-            bounds[3]=Math.max(bounds[3],sy);
-            return true;
+
+        private float[] toScreen(float[] clip, Snapshot s) {
+            if (!finite(clip[0]) || !finite(clip[1]) ||
+                    !finite(clip[3]) || clip[3] <= 0f) return null;
+            float nx = clip[0] / clip[3];
+            float ny = clip[1] / clip[3];
+            if (!finite(nx) || !finite(ny)) return null;
+            float u = s.viewport[0] + (nx + 1f) * 0.5f * s.viewport[2];
+            float viewportY = s.viewport[1] + (ny + 1f) * 0.5f * s.viewport[3];
+            float sx = u * s.width;
+            float sy = (1f - viewportY) * s.height;
+            if (!finite(sx) || !finite(sy)) return null;
+            return new float[] {sx, sy};
         }
+
         private void status(Canvas c,String text,int color) {
             float d=getResources().getDisplayMetrics().density;
             String[] lines=text.split("\\n");
@@ -458,21 +446,25 @@ public final class ProjectionOverlayService extends Service {
     private static final class Entity {
         final String label,state;
         final int color;
-        final float[][] corners;
-        Entity(String l,String s,int c,float[][] p){label=l;state=s;color=c;corners=p;}
+        final float[] root,hip;
+        Entity(String l,String s,int c,float[] r,float[] h){
+            label=l;state=s;color=c;root=r;hip=h;
+        }
     }
     private static final class Snapshot {
         final int status,pid,camera,dictionaryCount,viewDirty,projectionDirty,width,height;
+        final int anchorRecords,parentRejected;
         final float[] view,projection,viewport;
         final List<Entity> entities;
         Snapshot(int st,int id,int cam,int dict,int vd,int pd,float[] v,float[] p,
-                float[] vp,int w,int h,List<Entity> e) {
+                float[] vp,int w,int h,int ar,int pr,List<Entity> e) {
             status=st;pid=id;camera=cam;dictionaryCount=dict;viewDirty=vd;
-            projectionDirty=pd;view=v;projection=p;viewport=vp;width=w;height=h;entities=e;
+            projectionDirty=pd;view=v;projection=p;viewport=vp;width=w;height=h;
+            anchorRecords=ar;parentRejected=pr;entities=e;
         }
         static Snapshot error(int status) {
             return new Snapshot(status,0,0,0,0,0,new float[16],new float[16],
-                    new float[4],1,1,new ArrayList<>());
+                    new float[4],1,1,0,0,new ArrayList<>());
         }
         String errorText() {
             switch(status) {
