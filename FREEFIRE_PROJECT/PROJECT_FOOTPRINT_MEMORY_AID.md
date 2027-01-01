@@ -2232,3 +2232,40 @@ This section supersedes the §34 status of “runtime execution pending”. The 
 - Next investigation: identify the actual source and semantics of `CharacterControllerTopPosition` used by the two-Vector3 `GetBoundingBoxList` contract, then establish whether it is associated with the same remote entity and can supply the upper vertical extent. Investigate width/radius only after locating a source-backed field or method; do not invent a fixed capsule size.
 - Preserve evidence layers: metadata declaration → native implementation → runtime correspondence. No repeated broad offset audit.
 
+
+
+## 37. Player bounding-anchor source traced in native code (2027-01-01)
+
+This is a static investigation of the existing Player geometry methods, using the same ELF32 ARM `libil2cpp.so` Build ID recorded in §33. No runtime method invocation or memory write was performed.
+
+### 37.1 CharacterController ownership and top-position method
+
+- `Player` declares `CharacterController DCDEAPCHEEH` at object offset `+0x388` (dump.cs line 1303753).
+- `Player.GetCharacterControllerTopPosition()` is virtual slot 238, RVA `0x684BE0C` (dump.cs line 1310127).
+- Native code for `GetCharacterControllerTopPosition` reads the Player Transform position through `Entity.get_Position` and has multiple state-dependent branches. The ordinary branch reads the CharacterController component at `Player+0x388`; it can use the component height path or a Player-side custom-height path. Other branches handle additional movement/state cases. Therefore this is a computed method result, not a fixed Vector3 field and not safely replaceable by one hard-coded height.
+- `GetCharacterHeight()` at RVA `0x67DFBE8` also reads `Player+0x388` and routes to the CharacterController height getter unless the Player-side custom-height flag/value path applies.
+- `GetCharacterCenterY()` at RVA `0x684C114` reads the same CharacterController component or a Player-side custom-center path.
+- Unity `CharacterController` declares `radius`, `height`, and `center` properties in dump.cs (TypeDefIndex 44217). The presence of `radius` is not yet proof that `GetBoundingBoxList` uses it for horizontal width.
+- Specialized `Player_TrainingHumanTarget` subclasses override `GetCharacterControllerTopPosition` (RVA `0x790D45C`; stand subclass RVA `0x7912248`). Dynamic dispatch must be preserved; do not assume every Player-derived type executes the base implementation.
+
+### 37.2 GetBoundingBoxList dynamic anchors
+
+- `Player.GetBoundingBoxList()` is declared at RVA `0x6867050` and uses a cached `List<Vector3>` field `OLBLHDEDGKI` at `Player+0xB70`.
+- Native code appends a Vector3 obtained through the Player virtual method slot corresponding to `GetCharacterControllerTopPosition`.
+- Native code then reads `Player+0x4DC`, the `ITransformNode HMLALBOMDAL` field. The separate `Player.GetHeadTF()` implementation at RVA `0x684B330` reads this same field and resolves its Transform. In `GetBoundingBoxList`, the node's Transform position is obtained and appended as the second dynamic anchor.
+- Thus the two entity-derived anchors are: (1) the CharacterController top-position method result; (2) the Head Transform position. This confirms their source relationship in native code, not merely the method names.
+
+### 37.3 List initialization caveat — unresolved
+
+- On the null-list initialization branch, `GetBoundingBoxList` appends two additional Vector3 values loaded from static fields before appending the two dynamic anchors.
+- On the already-initialized branch, execution skips those two initialization additions and proceeds to append the dynamic anchors.
+- The static initializer vectors' semantics and the list's clear/consumer lifecycle have not yet been established. Consequently, do not assert that the returned List always has exactly two elements, and do not blindly treat its first two entries as the two dynamic anchors.
+- This is a correction to the simplified two-element description in earlier working notes: the two dynamic anchors are confirmed, but list cardinality and ordering at runtime still require checking.
+
+### 37.4 Decision and next bounded test
+
+- The local Player remains completely excluded from the objective.
+- Do not invent a capsule radius or fixed width. CharacterController.radius is a candidate source only; its runtime correspondence and whether it is consumed by the relevant representation path remain unverified.
+- The next shortest-path validation is read-only inspection of `Player+0xB70` for remote PlayerNetwork entities: list pointer, size, backing-array pointer, and raw Vector3 entries over repeated samples. Do not invoke `GetBoundingBoxList` or Unity methods externally. This will establish whether the cache is populated in the target runtime path and resolve observed list cardinality/order before any consumer uses it.
+- After the list lifecycle is resolved, inspect the narrowest native caller/consumer path to determine how these anchors are interpreted. Only then investigate a supported horizontal extent source.
+
