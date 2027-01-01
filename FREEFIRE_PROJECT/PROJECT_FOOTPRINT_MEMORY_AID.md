@@ -2150,3 +2150,47 @@ su -c "$HOME/th_shadowstate_transform_correlation_probe"
 
 The block downloads the exact committed source, compiles it, and runs it with root privileges.
 
+
+## 35. Local BGHMOOBGDFH Transform candidate correlation probe prepared (2027-01-01)
+
+Added **FREEFIRE_PROJECT/TEST_BLOCKS/th_local_selected_transform_candidates_probe.c** (source commit **da06b385ccc7e51ff825a3eb96e8270f1a4e8216**; blob SHA **cfb56b58cd905aa110e87b2e077eb38a0af2919f**).
+
+### Purpose
+
+Follow up the §34 runtime result where the local Player's cached Transform XYZ differed from its ShadowState interpolation segment by more than 107 units, while several remote entities showed near-zero residuals.
+
+The probe retains the existing read-only process/driver/dictionary/ShadowState path and, for the local Player pointer match only, inspects pointer candidates corresponding to state-specific component paths visible in the ARM32 disassembly of Player.BGHMOOBGDFH (RVA 0x67B86F4):
+
+- Player fields +0x8E0, +0x8FC, and +0x134C;
+- Player field +0x1A68, corresponding to the disassembly access at (Player + 0x134C) + 0x71C;
+- for each readable component-like pointer, both the pointer itself and a nested pointer candidate at +0x24 are tested as managed Transform references.
+
+Each candidate is resolved through the existing managed Transform → native pointer → hierarchy/index → Candidate-A XYZ chain. The output reports the raw component/managed/native/hierarchy pointers, parent index, candidate XYZ, and its residual against the local ShadowState A→B segment.
+
+### Critical interpretation boundary
+
+- These are **candidate references**, not a claim that the probe has recovered the exact return value of BGHMOOBGDFH.
+- The method's return depends on runtime state checks, component lookup/helper calls, and Unity object behavior. Calling it externally from this native diagnostic process would not be a valid substitute for its normal Unity-thread invocation. The probe therefore does not invoke the method or any game/Unity method.
+- A candidate with low residual is supporting evidence only. Exact selection requires matching the branch/state and the returned Transform at the real OnUpdate call site; this probe alone cannot prove that.
+- The prior cached Transform comparison remains in the output as the baseline. Remote entities remain available for context, but special candidates are inspected only for the local pointer match.
+- The offsets above are read-only diagnostic locations observed in the disassembly, not newly asserted semantic field names. Candidate pointer validity is runtime-dependent.
+- Keep the local player in ordinary grounded movement for the main comparison. If a special-state candidate becomes valid, repeat separately in that state rather than mixing flight/parachute/mount captures.
+
+### Safety and status
+
+The source uses /dev/phmeop read-only reads only. It performs no memory writes, hooks, patches, method invocations, overlay drawing, or anti-cheat changes.
+
+Source has been committed, but **compiler validation and runtime execution are pending**. A successful pointer read is not proof that a candidate is the selected Transform.
+
+### Termux execution
+
+~~~sh
+curl -fL --retry 3 \
+  "https://raw.githubusercontent.com/8-Cores/maxess/main/FREEFIRE_PROJECT/TEST_BLOCKS/th_local_selected_transform_candidates_probe.c" \
+  -o "$HOME/th_local_selected_transform_candidates_probe.c" &&
+clang -O2 -Wall -Wextra -std=c11 \
+  "$HOME/th_local_selected_transform_candidates_probe.c" \
+  -o "$HOME/th_local_selected_transform_candidates_probe" -lm &&
+su -c "$HOME/th_local_selected_transform_candidates_probe"
+~~~
+
