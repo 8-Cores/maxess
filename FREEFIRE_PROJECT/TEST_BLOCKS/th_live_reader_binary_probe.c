@@ -1,11 +1,11 @@
 /*
  * Read-only continuous binary reader for the Android Projection Lab.
  * Target: com.dts.freefireth (ARM32/ELF32); reader ABI: Android ARM64.
- * Reuses the established replication dictionary, Transform root-position,
- * and camera acquisition paths. No Unity calls, writes, hooks, or patches.
- * Emits a versioned little-endian binary frame with per-entity legacy
- * CharacterController dimensions. The Java service owns projection and
- * 2D rectangle construction.
+ * Reuses the established replication dictionary, Player root Transform,
+ * Player hip ITransformNode, and camera acquisition paths. No Unity calls,
+ * writes, hooks, or patches. Emits candidate root/hip Transform records;
+ * Java accepts only parentless records and applies the IFix two-anchor
+ * screen-space rectangle formula. Child-record world semantics remain gated.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -49,14 +49,8 @@
 #define UMA_TEAMMATE 0x59u
 
 #define PLAYER_TRANSFORM 0x38u
-#define PLAYER_USE_PHYSICAL_CCT 0x1C0u
-#define PLAYER_LEGACY_CCT 0x388u
-#define PLAYER_HEIGHT_OVERRIDE 0xB10u
-#define PLAYER_OVERRIDE_HEIGHT 0xB14u
-#define PLAYER_OVERRIDE_CENTER_Y 0xB18u
-#define CCT_NATIVE_HEIGHT 0x64u
-#define CCT_NATIVE_RADIUS 0x68u
-#define CCT_NATIVE_CENTER 0x6Cu
+#define PLAYER_HIP_NODE 0x4E0u
+#define HIP_NODE_TRANSFORM 0x08u
 #define MANAGED_NATIVE 0x08u
 #define NATIVE_HIERARCHY 0x1Cu
 #define NATIVE_INDEX 0x20u
@@ -98,7 +92,7 @@ typedef struct {
 #define PACKED
 #endif
 #define FRAME_MAGIC 0x48544646u /* "FFTH", little-endian */
-#define FRAME_VERSION 1u
+#define FRAME_VERSION 2u
 #define FRAME_OK 0u
 #define FRAME_TARGET_MISSING 1u
 #define FRAME_DRIVER_FAILED 2u
@@ -108,7 +102,8 @@ typedef struct {
 #define FRAME_CAMERA_CHANGED 6u
 #define FRAME_INTERVAL_NS 33333333ull
 #define MAX_WIRE_ENTITIES 128u
-#define FLAG_BOUNDS_VALID 4u
+#define FLAG_ROOT_RECORD_VALID 1u
+#define FLAG_HIP_RECORD_VALID 2u
 
 typedef struct PACKED {
     uint32_t magic;
@@ -124,8 +119,8 @@ _Static_assert(sizeof(FrameHeader) == 184, "binary frame header size mismatch");
 
 typedef struct PACKED {
     uint32_t dictionary_index, flags;
-    float xyz[3];
-    float height, radius, center[3];
+    float root_xyz[3], hip_xyz[3];
+    int32_t root_parent, hip_parent;
 } EntityRecord;
 _Static_assert(sizeof(EntityRecord) == 40, "binary entity record size mismatch");
 
@@ -144,51 +139,6 @@ static int object_ptr(uint32_t p);
 static int read_mem(uintptr_t a, void *out, size_t n);
 static int ru32(uintptr_t a, uint32_t *v);
 static int ru8(uintptr_t a, uint8_t *v);
-static int rf32(uintptr_t a, float *v);
-
-static int get_legacy_bounds(uint32_t player, float *height,
-                             float *radius, float center[3]) {
-    uint8_t physical = 0, override_active = 0;
-    uint32_t wrapper = 0, native = 0;
-    if (!ru8((uintptr_t)player + PLAYER_USE_PHYSICAL_CCT, &physical) ||
-        physical != 0) return 0; /* PhysicalCCT center path is not used here. */
-    if (!ru32((uintptr_t)player + PLAYER_LEGACY_CCT, &wrapper) ||
-        !object_ptr(wrapper) ||
-        !ru32((uintptr_t)wrapper + MANAGED_NATIVE, &native) ||
-        !object_ptr(native))
-        return 0;
-
-    /* One contiguous read keeps H/R/Center from the same native snapshot. */
-    uint8_t raw[0x14];
-    if (!read_mem((uintptr_t)native + CCT_NATIVE_HEIGHT, raw, sizeof(raw)))
-        return 0;
-    memcpy(height, raw + 0x00, sizeof(float));
-    memcpy(radius, raw + 0x04, sizeof(float));
-    memcpy(&center[0], raw + 0x08, sizeof(float));
-    memcpy(&center[1], raw + 0x0C, sizeof(float));
-    memcpy(&center[2], raw + 0x10, sizeof(float));
-
-    uint32_t native_check = 0;
-    if (!ru32((uintptr_t)wrapper + MANAGED_NATIVE, &native_check) ||
-        native_check != native) return 0;
-
-    if (!ru8((uintptr_t)player + PLAYER_HEIGHT_OVERRIDE, &override_active))
-        return 0;
-    if (override_active) {
-        if (!rf32((uintptr_t)player + PLAYER_OVERRIDE_HEIGHT, height) ||
-            !rf32((uintptr_t)player + PLAYER_OVERRIDE_CENTER_Y, &center[1]))
-            return 0;
-    }
-
-    if (!isfinite(*height) || !isfinite(*radius) ||
-        !isfinite(center[0]) || !isfinite(center[1]) ||
-        !isfinite(center[2])) return 0;
-    /* Tiny controller dimensions are the observed dead/despawn signature. */
-    if (*height <= 0.02f && *radius <= 0.02f) return 2;
-    if (*height <= 0.05f || *height > 3.0f ||
-        *radius <= 0.02f || *radius > 1.0f) return 0;
-    return 1;
-}
 
 static int fd = -1;
 static pid_t target_pid = -1;
@@ -217,9 +167,6 @@ static int ru32(uintptr_t a, uint32_t *v) {
 }
 static int ru8(uintptr_t a, uint8_t *v) {
     *v = 0; return read_mem(a, v, sizeof(*v));
-}
-static int rf32(uintptr_t a, float *v) {
-    *v = 0.0f; return read_mem(a, v, sizeof(*v));
 }
 static int module_base(const char *name, uintptr_t *base) {
     ModuleBase q;
@@ -343,11 +290,10 @@ static int resolve_camera(uintptr_t unity, uint32_t match,
         !ru32((uintptr_t)display+DISPLAY_HEIGHT,height)) return 0;
     return *width>0 && *height>0;
 }
-static int get_candidate_xyz(uint32_t player, float xyz[3],
-                             int32_t *parent_index) {
-    uint32_t managed=0,native=0,hierarchy=0,index=0,matrix_list=0,parent_list=0;
-    if (!ru32((uintptr_t)player+PLAYER_TRANSFORM,&managed) ||
-        !object_ptr(managed) ||
+static int get_transform_record_xyz(uint32_t managed, float xyz[3],
+                                       int32_t *parent_index) {
+    uint32_t native=0,hierarchy=0,index=0,matrix_list=0,parent_list=0;
+    if (!object_ptr(managed) ||
         !ru32((uintptr_t)managed+MANAGED_NATIVE,&native) ||
         !object_ptr(native) ||
         !ru32((uintptr_t)native+NATIVE_HIERARCHY,&hierarchy) ||
@@ -371,9 +317,6 @@ static int get_candidate_xyz(uint32_t player, float xyz[3],
     memcpy(&xyz[1],record+0x04,sizeof(float));
     memcpy(&xyz[2],record+0x08,sizeof(float));
     *parent_index=(int32_t)raw_parent;
-
-    /* Candidate-A world-position semantics are validated for root records. */
-    if (*parent_index != -1) return 0;
     if (!isfinite(xyz[0]) || !isfinite(xyz[1]) || !isfinite(xyz[2]))
         return 0;
 
@@ -384,6 +327,34 @@ static int get_candidate_xyz(uint32_t player, float xyz[3],
         hierarchy_check!=hierarchy ||
         !ru32((uintptr_t)native+NATIVE_INDEX,&index_check) ||
         index_check!=index) return 0;
+    return 1;
+}
+
+/* Read the Player root Transform and the base GetHipTF ITransformNode.
+ * The two record parent indices are exported unchanged. Java deliberately
+ * refuses to interpret a child record as world-space without a proven
+ * local-to-world composition. */
+static int get_player_anchor_records(uint32_t player,
+        float root_xyz[3], int32_t *root_parent,
+        float hip_xyz[3], int32_t *hip_parent) {
+    uint32_t root_managed=0, hip_node=0, hip_managed=0;
+    if (!ru32((uintptr_t)player+PLAYER_TRANSFORM,&root_managed) ||
+        !object_ptr(root_managed) ||
+        !ru32((uintptr_t)player+PLAYER_HIP_NODE,&hip_node) ||
+        !object_ptr(hip_node) ||
+        !ru32((uintptr_t)hip_node+HIP_NODE_TRANSFORM,&hip_managed) ||
+        !object_ptr(hip_managed)) return 0;
+
+    if (!get_transform_record_xyz(root_managed,root_xyz,root_parent) ||
+        !get_transform_record_xyz(hip_managed,hip_xyz,hip_parent)) return 0;
+
+    uint32_t root_check=0,node_check=0,hip_check=0;
+    if (!ru32((uintptr_t)player+PLAYER_TRANSFORM,&root_check) ||
+        root_check!=root_managed ||
+        !ru32((uintptr_t)player+PLAYER_HIP_NODE,&node_check) ||
+        node_check!=hip_node ||
+        !ru32((uintptr_t)hip_node+HIP_NODE_TRANSFORM,&hip_check) ||
+        hip_check!=hip_managed) return 0;
     return 1;
 }
 
@@ -528,22 +499,19 @@ int main(void) {
             Player *p = &players[i];
             if (!p->flags_valid || p->local || p->teammate) continue;
 
-            float xyz[3], h=0.0f, radius=0.0f, center[3]={0};
-            int32_t parent=-1;
-            int bounds_state=get_legacy_bounds(p->object,&h,&radius,center);
-            if (bounds_state != 1) continue;
-            /* Current legacy samples have a local-Y-only center.
-             * Skip lateral center offsets until the rotation path is verified. */
-            if (fabsf(center[0])>0.05f || fabsf(center[2])>0.05f) continue;
-            if (!get_candidate_xyz(p->object,xyz,&parent)) continue;
+            float root_xyz[3], hip_xyz[3];
+            int32_t root_parent=-1, hip_parent=-1;
+            if (!get_player_anchor_records(p->object,root_xyz,&root_parent,
+                    hip_xyz,&hip_parent)) continue;
 
             EntityRecord *e=&records[out_count++];
             memset(e,0,sizeof(*e));
             e->dictionary_index=p->index;
-            e->flags=FLAG_BOUNDS_VALID;
-            e->xyz[0]=xyz[0]; e->xyz[1]=xyz[1]; e->xyz[2]=xyz[2];
-            e->height=h; e->radius=radius;
-            e->center[0]=center[0]; e->center[1]=center[1]; e->center[2]=center[2];
+            e->flags=FLAG_ROOT_RECORD_VALID|FLAG_HIP_RECORD_VALID;
+            memcpy(e->root_xyz,root_xyz,sizeof(root_xyz));
+            memcpy(e->hip_xyz,hip_xyz,sizeof(hip_xyz));
+            e->root_parent=root_parent;
+            e->hip_parent=hip_parent;
         }
 
         /* Capture camera again after entity sampling and reject mixed-time frames. */
