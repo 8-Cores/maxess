@@ -3715,3 +3715,20 @@ The root-vs-ShadowState runtime excerpt supports parentless root XYZ as a world-
 - No top/bottom anchor equality, final box dimensions, or renderer improvement is claimed.
 
 **Status:** source committed; runtime output pending.
+
+
+**Runtime output received (user-supplied; frames 42–46, PID 15339)**
+
+- Five consecutive frame headers were provided; the excerpt contains 15 records per frame. The same 15 entity indices and pointers are stable across the shown frames.
+- All shown records report same_hierarchy=1, root_parent=-1, hip_parent=6, hip_depth=5, and hip_world_valid=1.
+- Hip local XYZ is approximately (0,0,0) for all records, while the composed hip_world is typically about 0.60–0.83 units from root. This is consistent with the offset being inherited through the parent chain rather than stored in the Hip node's local translation.
+- Most root_shadow_error values are 0 or within a few millionths, consistent with the prior root/ShadowState correlation.
+- Entity index 17 repeatedly has root_shadow_error=0.118517; index 26 has a very large mismatch (~70.3–72.3). Treat both as outliers for root/ShadowState validation; their hip composition values are not independently disproved by that mismatch, but should not be used as clean cross-validation cases.
+- height_override=0 in all displayed records. The sampled override value 1.34 is inactive in these frames and must not be treated as the effective character height. shape_component and strop_ring pointers are null in these records.
+- Root-to-Hip distances vary by entity and pose from roughly 0.60 to 1.11 units in the displayed sample; most stable entities cluster around 0.73–0.83. Do not hardcode a universal offset from this range.
+
+**Updated interpretation:** the parent-chain composition produces plausible, internally coherent Hip world-position candidates for the sampled records. This is materially stronger than reading the Hip record's first three floats as world coordinates, but it is not yet a direct equivalence check against Unity Transform.position or Player.GetHipTF().position. The probe does not establish that Hip is the IFix bottom anchor.
+
+**Next decision:** do not run another broad hierarchy scan. The remaining useful validation is a targeted independent comparison of the computed Hip world position against an authoritative Unity world-position path for the same Transform, if an already-safe observation path exists. In parallel, the top anchor must be derived from the active HUD-top semantics; height override is inactive in this sample, and the null shape/StropRing pointers mean those branches were not exercised.
+
+**Status:** 21BV runtime evidence received and documented. No renderer gate, native production reader, protocol, or APK behavior changed.
