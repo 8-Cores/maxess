@@ -193,7 +193,7 @@ static void sample_frame(unsigned frame_no) {
     }
     printf("FRAME,%u,pid=%d,dict_count=%u,array_length=%u\n",
            frame_no,target_pid,count,length);
-    puts("ENTITY,index,player,root_parent,hip_parent,hip_depth,root_x,root_y,root_z,"
+    puts("ENTITY,index,player,same_hierarchy,root_parent,hip_parent,hip_depth,root_x,root_y,root_z,"
          "hip_local_x,hip_local_y,hip_local_z,hip_world_x,hip_world_y,hip_world_z,"
          "hip_root_distance,hip_world_valid,root_shadow_error");
     unsigned emitted=0;
@@ -215,6 +215,13 @@ static void sample_frame(unsigned frame_no) {
         float hip_local[3]={f32(hip.record),f32(hip.record+4),f32(hip.record+8)};
         float hip_world[3]={NAN,NAN,NAN}; int depth=-1;
         int hip_ok=compose_world(&hip,hip_world,&depth);
+        uint32_t root_check=0,node_check=0,hip_check=0;
+        int chain_coherent =
+            r32((uintptr_t)obj+PLAYER_ROOT,&root_check) && root_check==root_managed &&
+            r32((uintptr_t)obj+PLAYER_HIP_NODE,&node_check) && node_check==hip_node &&
+            r32((uintptr_t)hip_node+HIP_NODE_TRANSFORM,&hip_check) && hip_check==hip_managed;
+        if(!chain_coherent) continue;
+        int same_hierarchy=(root.hierarchy==hip.hierarchy);
         float hip_root=hip_ok?distance3(hip_world,root_xyz):NAN;
         float shadow_error=NAN,a[3],b[3];
         if(r32((uintptr_t)obj+PLAYER_SHADOW,&shadow) && ptr_ok(shadow) &&
@@ -224,13 +231,14 @@ static void sample_frame(unsigned frame_no) {
             float q[3]={root_xyz[0]-a[0],root_xyz[1]-a[1],root_xyz[2]-a[2]};
             float dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
             float t=dd>1e-8f?(q[0]*d[0]+q[1]*d[1]+q[2]*d[2])/dd:0.0f;
-            if(t<0)t=0;if(t>1)t=1;
+            if(t<0) t=0;
+            if(t>1) t=1;
             float ex=q[0]-t*d[0],ey=q[1]-t*d[1],ez=q[2]-t*d[2];
             shadow_error=sqrtf(ex*ex+ey*ey+ez*ez);
         }
-        printf("ENTITY,%u,0x%08x,%d,%d,%d,%.5f,%.5f,%.5f,"
+        printf("ENTITY,%u,0x%08x,%d,%d,%d,%d,%.5f,%.5f,%.5f,"
                "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d,%.6f\n",
-               i,obj,root.parent,hip.parent,depth,
+               i,obj,same_hierarchy,root.parent,hip.parent,depth,
                root_xyz[0],root_xyz[1],root_xyz[2],
                hip_local[0],hip_local[1],hip_local[2],
                hip_world[0],hip_world[1],hip_world[2],
