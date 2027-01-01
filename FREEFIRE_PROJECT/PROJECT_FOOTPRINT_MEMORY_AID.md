@@ -3412,3 +3412,11 @@ su -c "$BIN"
 - GitHub Actions run `53083403537` (workflow run 103, “FFTH 2D Box Renderer Lab APK”) was started for the Java commit and was still in progress at the time of this note. No successful APK build is claimed yet.
 - No on-device run or visual alignment result is claimed. The first runtime result must be read from the overlay's `ANCHORS` / `CHILD REJECT` counters before interpreting box behavior.
 - If `CHILD REJECT` is nonzero for the target entities, do not relax the gate or use local child coordinates. Resolve a validated world-position route for the hip Transform first.
+
+
+### Phase 21BQ validation follow-up — Android APK build passed (2027-01-01)
+- GitHub Actions run `53083403537`, run #103, completed with `status=completed`, `conclusion=success`.
+- The `Build debug APK`, `Verify APK`, and `Upload artifact` steps all completed successfully.
+- Uploaded artifact: `ffth-2d-box-renderer-lab-debug-apk` (27,813 bytes), artifact ID `18377994777`.
+- Run page: https://github.com/8-Cores/maxess/actions/runs/53083403537
+- This confirms source compilation, APK packaging, and the workflow's APK verification step. It does not establish runtime anchor validity, camera equivalence, or visual alignment on the device.
