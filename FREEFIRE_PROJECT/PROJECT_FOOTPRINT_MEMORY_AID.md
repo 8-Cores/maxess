@@ -2153,7 +2153,7 @@ The block downloads the exact committed source, compiles it, and runs it with ro
 
 ## 35. Local BGHMOOBGDFH Transform candidate correlation probe prepared (2027-01-01)
 
-Added **FREEFIRE_PROJECT/TEST_BLOCKS/th_local_selected_transform_candidates_probe.c** (source commit **da06b385ccc7e51ff825a3eb96e8270f1a4e8216**; blob SHA **cfb56b58cd905aa110e87b2e077eb38a0af2919f**).
+Added **FREEFIRE_PROJECT/TEST_BLOCKS/th_local_selected_transform_candidates_probe.c** (source commit **044484379a62de79c950d9e6b6084a97e1158c96**; blob SHA **d13c9ea8c627334bff177675cd98b914fc0f6766**).
 
 ### Purpose
 
