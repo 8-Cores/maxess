@@ -2095,3 +2095,16 @@ The current dump.cs declaration for PlayerNetwork.FNIOKOCMLBN : ShadowStateBase 
 - No new offset-discovery probe is justified for this static question. The next useful validation, if required by the parent objective, is a bounded runtime correlation of the already-known ShadowState samples against the exact Transform argument/path for one controlled remote PlayerNetwork entity; preserve the distinction between static proof and runtime execution.
 - No memory writes, hooks, patches, engine calls, or anti-cheat modifications are part of this analysis.
 
+
+
+### 33.5 Caller-side Transform and render-ratio provenance
+
+The remaining caller question was resolved by following the arguments in PlayerNetwork.OnUpdate (0x6CA8150), rather than assuming the Transform parameter is always the cached Entity Transform:
+
+1. OnUpdate calls Player.BGHMOOBGDFH() at RVA 0x67B86F4 (call site 0x6CA8D8C). The returned Transform is retained in r5 / the local saved at sp+0x20, then passed as the Transform argument to EBLJJFIIHMP, EBKBGJNEDKL, or KIIBFPECEFO.
+2. BGHMOOBGDFH is declared as protected Transform in dump.cs. Its native implementation first obtains the Player's ordinary Transform through the object's virtual Transform getter, then checks flight/team-flight/parachuting state and can select a state-specific Transform from those components. It falls back to the ordinary Transform when those special-state branches do not apply.
+3. OnUpdate separately reads m_ShadowState from PlayerNetwork +0x1DB8 and calls GetRenderLerpRatio (RVA 0x78238FC) at call site 0x6CA8DB0. That returned ratio is retained and passed as the interpolation ratio to the selected update method.
+4. The normal branch at 0x6CA8FBC passes (self, selected Transform, render ratio, delta time) to KIIBFPECEFO at 0x6CB9B9C. The sibling branch at 0x6CA8FA4 passes the same argument tuple to EBKBGJNEDKL at 0x6CB9420. The preceding rotation update calls EBLJJFIIHMP with that same selected Transform and the prepared Quaternion.
+
+**Caller-side conclusion:** the resolved ShadowState interpolation path operates on the Transform selected by Player.BGHMOOBGDFH for the current Player state. In ordinary states this is the Player's ordinary Transform; flight/parachuting states can route the update to a state-specific Transform. Therefore do not assume the passed Transform is invariant across all movement states, and do not use the local camera Transform as a substitute.
+
