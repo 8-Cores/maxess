@@ -389,6 +389,8 @@ static int read_candidate_transform(uint32_t player, Vec3 *position,
 #define PLAYER_SPECIAL_SLOT_1A68 0x1A68u
 #define COMPONENT_TRANSFORM_CANDIDATE 0x24u
 
+static void report_correlation(Vec3 a, Vec3 b, Vec3 transform);
+
 static int read_transform_object(uint32_t managed, Vec3 *position,
                                  int32_t *parent_index,
                                  uint32_t *native_out,
