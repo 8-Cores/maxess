@@ -3292,3 +3292,30 @@ su -c "$BIN"
 
 **No runtime implementation changed**
 - No APK, drawing formula, or reader protocol was changed in this phase. No live Collider.bounds result or remote-entity sample is claimed.
+
+
+## Phase 21BO — Coherent capture frames and stable projected box edges (2027-01-01)
+
+**Application changes**
+- Updated `ANDROID_PROJECTION_LAB/app/src/main/java/org/maxess/projectionlab/ProjectionOverlayService.java`.
+- `projectBounds()` now transforms all eight box corners to clip space, traverses the twelve box edges, and clips edges that cross the positive-`w` camera plane at a small epsilon before perspective division. This prevents the previous all-or-nothing rejection when any one corner had non-positive clip-W.
+- The clipped points are projected through the existing View/Projection and normalized viewport path, then intersected with the viewport rectangle.
+- Added a latest-only UI mailbox. Reader frames replace pending frames instead of queuing one Handler runnable per capture; the UI therefore draws the newest available snapshot rather than draining stale snapshots after a busy main thread.
+- Replaced the misleading fixed `~30 FPS` label with `TARGET 30 HZ`; this is a pacing target, not a measured capture or draw rate.
+
+**Native reader frame-coherence change**
+- Updated `TEST_BLOCKS/th_live_reader_binary_probe.c`.
+- Camera identity, display dimensions, View, Projection, and viewport are sampled both before and after entity enumeration.
+- The reader rejects the capture with status 6 (`CAMERA_CHANGED_DURING_CAPTURE`) when camera identity or dimensions change, or when matrix/viewport deltas exceed bounded tolerances: View basis/other terms 0.01, View translation 0.10, Projection 0.002, viewport 0.001.
+- The final camera sample remains the one serialized with the entity records. This is a bounded coherence filter, not an atomic engine snapshot; camera movement below the tolerances and sequential entity sampling can still leave residual temporal skew.
+
+**Commits**
+- Projection edge clipping: `94e994fc9f5030eaec77f9881aba578bda6bff31`.
+- Latest-only UI mailbox: `3fa7f137d342c91b5484937d49af562a32929cd9`.
+- Camera bracketing/rejection: `fa07cab47fbba6dfee1d8cec427b92c93f53a607`.
+
+**Validation boundary**
+- Source changes are committed on `feature/ffth-projection-lab-apk`.
+- No successful CI build, APK artifact verification, or on-device visual alignment run has yet been confirmed for these changes.
+- The geometry remains the current root-to-root-plus-height controller envelope with axis-aligned radius corners. This phase does not prove skinned-mesh bounds, CharacterController component-origin equivalence, or transform rotation handling.
+- Positive-`w` edge clipping addresses the camera-plane discontinuity; it is not a substitute for clipping against a platform-specific near-clip inequality. The target projection convention must be validated before adding a (z)-plane clip.
