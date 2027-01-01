@@ -2194,3 +2194,41 @@ clang -O2 -Wall -Wextra -std=c11 \
 su -c "$HOME/th_local_selected_transform_candidates_probe"
 ~~~
 
+
+
+## 36. Runtime result — remote ShadowState / Transform correlation (2027-01-01)
+
+This section supersedes the §34 status of “runtime execution pending”. The user supplied the completed output from the 12-sample correlation probe.
+
+### Capture completeness
+
+- `ENTITY_SAMPLES_COMPLETE=180`
+- `SHADOW_VECTOR_PAIRS_READ=180`
+- `ROOT_RECORD_SAMPLES=180`
+- `ENTITY_SAMPLES_EXPECTED=180`
+- 15 PlayerNetwork entities were identified across the capture: dictionary indices 13, 14, 16, 18, 19, 20, 21, 22, 25, 26, 30, 32, 33, 37, and 38.
+- All 180 expected entity-samples, ShadowState vector-pairs, and root-record samples were reported complete.
+
+### Relationship classification in this capture
+
+- Dictionary index 25 matched the local-player pointer and reported local=1, teammate=1.
+- The other 14 PlayerNetwork entities reported local=0 and teammate=0 (`NOT_TEAMMATE_ONLY`).
+- The user confirmed that, in this controlled test's match context, `IS_TEAMMATE=0` is sufficient to classify these non-local entities as enemies. Apply that interpretation to this capture; do not retain the earlier generic objection that the flag cannot distinguish enemies.
+
+### Remote spatial correlation
+
+- All sampled Transform hierarchy records reported `parent_index=-1` and were emitted as `ROOT_CANDIDATE`.
+- Multiple remote entities (notably indices 18, 22, 26, 30, 32, 33, and 38) showed time-varying Candidate-A Transform XYZ and/or ShadowState endpoints across the 12 samples.
+- For the moving records, the observed Transform tuple generally lay on the segment between ShadowState vectors A and B: residuals were typically approximately 0.000000–0.000002, while `SEGMENT_ALPHA` varied across samples.
+- Some entities remained stationary during the capture; this is not a failed read or a contradiction.
+- Combined with the static native dataflow established in §33, these results strongly support the remote ordinary-state relationship between ShadowState position samples and the sampled Transform XYZ.
+
+### Scope decision
+
+- **Remote entities are the sole target of the next geometry stage.** The local player is explicitly excluded from representation and from further investigation unless the user changes scope.
+- The local cached-Transform mismatch and its candidate component slots are not relevant to the current objective; §35 remains historical evidence only and must not drive follow-up work.
+- Do not repeat the §34 correlation capture. Its expected sample set completed at 180/180.
+- The Transform XYZ is a supported candidate base/reference for remote entity geometry in the tested ordinary-state context. `parent_index=-1` and the numerical correlation do not, by themselves, prove a universal world-space interpretation or special-state behavior.
+- Next investigation: identify the actual source and semantics of `CharacterControllerTopPosition` used by the two-Vector3 `GetBoundingBoxList` contract, then establish whether it is associated with the same remote entity and can supply the upper vertical extent. Investigate width/radius only after locating a source-backed field or method; do not invent a fixed capsule size.
+- Preserve evidence layers: metadata declaration → native implementation → runtime correspondence. No repeated broad offset audit.
+
