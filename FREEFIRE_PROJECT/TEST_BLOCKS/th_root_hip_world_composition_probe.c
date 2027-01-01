@@ -32,7 +32,12 @@
 #define ENTRY_VALUE 0x0Cu
 
 #define PLAYER_ROOT 0x38u
+#define PLAYER_CHARACTER_CONTROLLER 0x388u
 #define PLAYER_HIP_NODE 0x4E0u
+#define PLAYER_SHAPE_COMPONENT 0x558u
+#define PLAYER_HEIGHT_OVERRIDE_FLAG 0xB10u
+#define PLAYER_HEIGHT_OVERRIDE_VALUE 0xB14u
+#define PLAYER_STROP_RING 0x94Cu
 #define PLAYER_SHADOW 0x1DB8u
 #define HIP_NODE_TRANSFORM 0x08u
 #define SHADOW_A 0x1Cu
@@ -59,6 +64,7 @@ static int read_mem(uintptr_t a,void *out,size_t n) {
     errno=0; return ioctl(fd,OP_READ_MEM,&q)==(int)n;
 }
 static int r32(uintptr_t a,uint32_t *v) { *v=0; return read_mem(a,v,4); }
+static int r8(uintptr_t a,uint8_t *v) { *v=0; return read_mem(a,v,1); }
 static pid_t find_pid(void) {
     FILE *f=popen("ps -A -o PID,NAME","r");
     if(!f) return -1;
@@ -193,7 +199,7 @@ static void sample_frame(unsigned frame_no) {
     }
     printf("FRAME,%u,pid=%d,dict_count=%u,array_length=%u\n",
            frame_no,target_pid,count,length);
-    puts("ENTITY,index,player,same_hierarchy,root_parent,hip_parent,hip_depth,root_x,root_y,root_z,"
+    puts("ENTITY,index,player,height_override,height_override_value,character_controller,shape_component,strop_ring,same_hierarchy,root_parent,hip_parent,hip_depth,root_x,root_y,root_z,"
          "hip_local_x,hip_local_y,hip_local_z,hip_world_x,hip_world_y,hip_world_z,"
          "hip_root_distance,hip_world_valid,root_shadow_error");
     unsigned emitted=0;
@@ -204,6 +210,13 @@ static void sample_frame(unsigned frame_no) {
         if(!r32((uintptr_t)ea+ENTRY_HASH,&hash) || (int32_t)hash<0 ||
            !r32((uintptr_t)ea+ENTRY_VALUE,&obj) || !is_player_network(obj)) continue;
         uint32_t root_managed=0,hip_node=0,hip_managed=0,shadow=0;
+        uint32_t character_controller=0,shape_component=0,strop_ring=0;
+        uint8_t height_override=0; float height_override_value=NAN;
+        (void)r8((uintptr_t)obj+PLAYER_HEIGHT_OVERRIDE_FLAG,&height_override);
+        (void)read_mem((uintptr_t)obj+PLAYER_HEIGHT_OVERRIDE_VALUE,&height_override_value,4);
+        (void)r32((uintptr_t)obj+PLAYER_CHARACTER_CONTROLLER,&character_controller);
+        (void)r32((uintptr_t)obj+PLAYER_SHAPE_COMPONENT,&shape_component);
+        (void)r32((uintptr_t)obj+PLAYER_STROP_RING,&strop_ring);
         if(!r32((uintptr_t)obj+PLAYER_ROOT,&root_managed) || !ptr_ok(root_managed) ||
            !r32((uintptr_t)obj+PLAYER_HIP_NODE,&hip_node) || !ptr_ok(hip_node) ||
            !r32((uintptr_t)hip_node+HIP_NODE_TRANSFORM,&hip_managed) || !ptr_ok(hip_managed))
@@ -236,9 +249,11 @@ static void sample_frame(unsigned frame_no) {
             float ex=q[0]-t*d[0],ey=q[1]-t*d[1],ez=q[2]-t*d[2];
             shadow_error=sqrtf(ex*ex+ey*ey+ez*ez);
         }
-        printf("ENTITY,%u,0x%08x,%d,%d,%d,%d,%.5f,%.5f,%.5f,"
+        printf("ENTITY,%u,0x%08x,%u,%.5f,0x%08x,0x%08x,0x%08x,%d,%d,%d,%d,%.5f,%.5f,%.5f,"
                "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d,%.6f\n",
-               i,obj,same_hierarchy,root.parent,hip.parent,depth,
+               i,obj,(unsigned)height_override,height_override_value,
+               character_controller,shape_component,strop_ring,
+               same_hierarchy,root.parent,hip.parent,depth,
                root_xyz[0],root_xyz[1],root_xyz[2],
                hip_local[0],hip_local[1],hip_local[2],
                hip_world[0],hip_world[1],hip_world[2],
