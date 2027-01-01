@@ -145,7 +145,8 @@ static float segment_error(const float p[3],const float a[3],const float b[3],
     float q[3]={p[0]-a[0],p[1]-a[1],p[2]-a[2]};
     float dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
     float t=dd>1e-8f?(q[0]*d[0]+q[1]*d[1]+q[2]*d[2])/dd:0.0f;
-    if(t<0)t=0; if(t>1)t=1;
+    if(t<0) t=0;
+    if(t>1) t=1;
     float e[3]={q[0]-t*d[0],q[1]-t*d[1],q[2]-t*d[2]};
     *t_out=t;
     return sqrtf(e[0]*e[0]+e[1]*e[1]+e[2]*e[2]);
@@ -164,7 +165,7 @@ static void sample_once(void) {
     printf("FRAME,pid=%d,dict_count=%u,array_length=%u\n",
            target_pid,count,length);
     puts("ENTITY,index,player,shadow,root_managed,root_native,transform_index,parent,"
-         "root_x,root_y,root_z,shadowA_x,shadowA_y,shadowA_z,shadowB_x,shadowB_y,shadowB_z,"
+         "root_candidate_x,root_candidate_y,root_candidate_z,shadowA_x,shadowA_y,shadowA_z,shadowB_x,shadowB_y,shadowB_z,"
          "segment_t,segment_error,raw48");
     unsigned emitted=0;
     for(uint32_t i=0;i<length && i<MAX_SCAN && emitted<MAX_PLAYERS;i++) {
