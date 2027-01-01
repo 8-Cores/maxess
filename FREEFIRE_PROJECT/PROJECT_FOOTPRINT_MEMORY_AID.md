@@ -3619,3 +3619,23 @@ The shortest promising route is now **semantic anchor reconstruction**, not full
 - Do not remove the hip-parent gate or feed raw child-record XYZ to projection.
 - Next narrow task: trace the inputs used by `GetHudTopPosition` and `GetCameraTrackableEntityTopPosition`, then compare their semantic output with the internal IFix upper point. Continue only as far as necessary to identify a passive equivalent; do not resume a broad offset sweep.
 - No boxes are claimed and no runtime alignment improvement has yet been validated.
+
+
+### Phase 21BT input-trace refinement — minimal height/shape dependencies
+
+A targeted continuation of the Phase 21BT native trace established the following exact Player-field relationships from the matching dump and IL2CPP instructions:
+
+- Player field `+0x388` is `CharacterController`. `Player.GetCharacterHeight()`, RVA `0x67DFBE8`, checks the override flag at `Player+0xB10`; when set, it returns the float at `Player+0xB14`. Otherwise it reads the CharacterController reference at `+0x388` and delegates to the engine-side height getter path. This is a useful passive-input candidate: the override branch is directly readable as a flag + float pair; the fallback still requires identifying the native CharacterController height storage.
+- Player field `+0x558` is `PlayerAdminAbuseShapeComponent`. `Player.GetAdminAbuseShapeBodyMul()`, RVA `0x684A188`, checks the active-shape condition and, when applicable, calls component `GetBodyMul()` at RVA `0x78B3B7C`; otherwise it returns the neutral multiplier 1.0. This is a separate dependency from CharacterController height.
+- `Player.GetAdminAbuseShapePoseLift()`, RVA `0x6849620`, has a branch that reads Player field `+0x94C`, whose dump type is `StropRing`, and calls `StropRing.get_Position()` at RVA `0x7564A90`; the code then compares that position against the Player Entity world-position path. Do not mislabel `+0x94C` as the AdminAbuseShapeComponent; the latter is at `+0x558`.
+- The relevant Player methods are therefore not reducible to one height constant: the HUD top result depends on base world position, the active height source (override or CharacterController), and conditional pose/shape adjustments.
+
+**Updated shortest-path assessment**
+
+The most economical external reconstruction candidate is now:
+1. obtain a validated Player base world position;
+2. read `Player+0xB10/+0xB14` when the height override branch is active, otherwise resolve the CharacterController height source;
+3. apply only the active conditional pose/shape adjustments, with `+0x558` and `+0x94C` treated as distinct objects;
+4. compare the resulting top point with the in-game `GetHudTopPosition()` output before using it in the renderer.
+
+The Player root Transform record is parentless in the last runtime sample, but its first 12 bytes are still not proven to equal the Entity world position. That comparison remains the key unresolved base-position check. No code or APK changed in this refinement.
