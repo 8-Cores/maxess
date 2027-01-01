@@ -3452,3 +3452,108 @@ VIEW DIRTY 1 PROJ DIRTY 0 DRAWN 0
 - Re-run with the diagnostic build and determine whether root records are parentless while hip records are children, or whether both are parented.
 - If hip is a child, preserve the rejection gate. Next inspect the actual parent-index chain and associated 0x30 records in the same hierarchy, with stable pointer/index revalidation. Establish record layout and local-to-world composition from the binary/native implementation or controlled runtime correlation before enabling projection.
 - Do not simply remove the parent gate, add the root position to raw hip XYZ, or treat parent indices as direct Transform array indices without confirming the hierarchy's storage semantics.
+
+
+## Phase 21BS — Feasibility audit: child Transform world-position recovery (2027-01-01)
+
+**Question / closure target**
+
+Determine whether the current Player root/hip anchor pair can be converted to validated world-space positions without guessing the Unity native Transform record layout, then decide whether hierarchy-record reconstruction is a viable route.
+
+**New runtime evidence supplied by user**
+
+```
+LIVE IFIX 2-ANCHOR PID 15339 BOXES 0 DICT 47 TARGET 30 HZ
+ANCHORS 0/14 CHILD REJECT 14
+ROOT -1 14/14 HIP -1 0/14
+HIP PARENT 5..6 SAMPLE -1/6
+VIEW DIRTY 1 PROJ DIRTY 0 DRAWN 0
+```
+
+- 14/14 root records have parent index -1.
+- 0/14 hip records have parent index -1; hip parent indices observed are 5..6.
+- The Java gate rejects all 14 pairs exactly as designed. This says nothing about the projection formula because no entity reaches projection/drawing.
+- Parent indices are observed values from the native hierarchy parent list. Their numeric range does not prove that they are direct indexes into the matrix list until the native container semantics are verified.
+
+**Exact-binary reinspection**
+
+The project Library binaries were materialized and disassembled for this audit:
+- `libil2cpp.so`, ELF32 ARM, size 173,727,088 bytes, Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`.
+- `libunity.so`, ELF32 ARM, size 15,663,012 bytes, Build ID `16b9c376b85a7dc0`.
+- The previously recorded artifact hashes/build identity remain the baseline; this audit did not modify either binary.
+
+**Finding A — the 0x30 record is not yet semantically decoded**
+
+Current reader path:
+- managed Transform `+0x08` → native Transform;
+- native Transform `+0x1C` → hierarchy pointer;
+- native Transform `+0x20` → index;
+- hierarchy `+0x18` → matrix/data-list pointer;
+- hierarchy `+0x1C` → parent-list pointer;
+- data record address = list + index × `0x30`;
+- parent entry address = parent-list + index × 4.
+
+The reader currently copies the first 12 bytes of the 48-byte record and labels them XYZ. The audit confirms only that these bytes are finite and can be read at the calculated address. It does **not** prove that:
+- the first three floats are local position, world position, or translation components;
+- the 48-byte record is a matrix, local TRS, or another engine-specific structure;
+- the parent-list index is directly compatible with the data-list index in every runtime state;
+- the record is stable/atomic while Unity updates the hierarchy.
+
+A 48-byte stride is compatible with several plausible native layouts. Size and naming alone are insufficient to select one. Reading the remaining 36 bytes is useful evidence collection, not a semantic proof by itself.
+
+**Finding B — an exact TH local-to-world algorithm exists, but it belongs to a different entity family**
+
+The matching `libil2cpp.so` disassembly at `LTransform.get_Position()`, RVA `0x809E8A0`, was rechecked:
+- reads `LTransform.parentTransform` at `+0x18`;
+- reads cached `localposition` at `+0x2C`;
+- obtains the parent's local scale through Unity Transform accessor RVA `0x9D82024`;
+- obtains parent rotation through `0x9D81700`;
+- obtains parent world position through `0x9D81404`;
+- component-wise scales local position, rotates it, adds parent world position, and writes the resulting Vector3;
+- when the parent path is absent/unavailable, returns the cached world-position field at `+0x3C`.
+
+This is direct native evidence for the game's own parent-relative composition:
+`world = parent.worldPosition + parent.worldRotation * (parent.localScale ⊙ localPosition)`.
+
+However, Player derives from the Unity-component `Entity` branch and its root/hip are Unity Transform references via `ITransformNode`. It is **not** an `LEntity` with an `LTransform` member. Therefore the `LTransform` field offsets and this managed cache algorithm cannot be transplanted onto Player's native Unity Transform records. This route is a proven mathematical reference, not a direct implementation for the current Player pointers.
+
+**Finding C — Player exposes semantic camera-trackable position APIs**
+
+Rechecked Player methods in the exact IL2CPP binary:
+- `GetCameraTrackableEntityPosition()`: RVA `0x6867AC8`.
+- `GetCameraTrackableEntityTopPosition()`: RVA `0x6867E30`.
+- `GetCameraTrackableEntityTransform()`: RVA `0x68682EC`.
+
+The position method contains multiple mode/state/helper-mediated branches and returns a Vector3 through an output buffer; it is not a fixed three-float field load. The top-position method also has state-dependent branches, calls the base Entity world-position accessor in one path, and consults additional Player/CCT-related state. These are promising semantic reference points for understanding the game's own world-position/top-position choices, but the disassembly does not expose a simple stable passive-memory cache that the current external reader can safely substitute. Invoking these IL2CPP methods from an external reader is not established or proposed.
+
+**Finding D — why simply reading the full record is not yet enough**
+
+A correct child-to-world conversion requires at minimum:
+1. authoritative record-field offsets/types for local translation, rotation, and scale (or proof the record already contains a world matrix);
+2. authoritative parent-index semantics and hierarchy array bounds;
+3. a bounded parent-chain termination rule and cycle detection;
+4. correct transform composition order and coordinate convention;
+5. coherent reads across the hierarchy update window;
+6. runtime correlation against an independent world-space source for more than one avatar/pose.
+
+The currently available 14/14 parent observations satisfy none of items 1–5 by themselves. Do not calculate `root + hip`, do not assume first 12 bytes are local position, and do not assume the record is already world-space.
+
+**Feasibility verdict**
+
+| Route | Feasibility | Reason |
+|---|---|---|
+| Treat first 12 bytes of each 0x30 record as world XYZ | **Rejected** | No field-layout proof; parented hip disproves the current blanket assumption. |
+| Read all 48 bytes and infer fields from plausible values | **Diagnostic only** | Raw snapshots can generate hypotheses but cannot establish semantic layout alone. |
+| Reproduce `LTransform.get_Position()` against Player Transform records | **Not directly applicable** | Player is in the Unity-component Entity branch, not the LEntity/LTransform branch. |
+| Use Player camera-trackable position/top APIs as semantic references | **Promising, not yet a passive reader source** | Exact methods exist, but their bodies are state/helper-mediated and return computed values. |
+| Decode Unity native Transform hierarchy/data records from `libunity.so` | **Technically feasible, medium effort; not yet closed** | Exact target binaries are available and the parent/index/data-list access chain is known. The remaining work is to trace the native hierarchy storage/update and Transform position/rotation/scale accessors to the actual record fields. Requires controlled runtime correlation before enabling rendering. |
+| Abandon hierarchy decoding in favor of a validated world-space cache/field | **Potentially simpler if found** | Search Player/Entity runtime state and method call paths for an existing world-space result, but do not infer a cache from the existence of a getter. |
+
+**Decision**
+
+Do not change the active Android renderer or native protocol in this phase. Keep the parent gate. The next high-value investigation is a narrow native Unity pass: trace the code paths behind the hierarchy's matrix/data-list and parent-list, then trace the Unity Transform world-position accessor to determine whether it reads the same record or a separate world-matrix cache. In parallel, annotate the Player camera-trackable getter branches only enough to identify whether they expose a stable game-owned world-space cache. Do not resume broad offset auditing.
+
+**Validation boundary**
+- Confirmed: root/hip parent counters from the user's live run; exact Player/LTransform disassembly addresses and instruction-level data flow described above.
+- Unresolved: Unity 0x30 record field semantics; parent index direct-index semantics; native world-matrix storage/update; passive world-space Player hip source; runtime cross-check of any decoded child position.
+- No native reader, Java renderer, protocol, APK, or runtime behavior was modified. No boxes are claimed.
