@@ -3214,3 +3214,30 @@ su -c "$BIN"
 4. Calibrate one proven world anchor against the game's WorldToScreenPoint result before changing box extents.
 
 **Decision:** do not increase the target frame rate or adjust arbitrary radius/height offsets. First close the world-position and component-origin evidence gaps, while measuring the actual acquisition/render pipeline.
+
+
+## Phase 21BL — Deprioritize GetBoundingBoxList; trace the inherited Collider bounds path (2027-01-01)
+
+**Correction to Phase 21BK**
+- The recommendation to make `Player.GetBoundingBoxList()` at `Player+0xB70` the next runtime diagnostic source is withdrawn.
+- Phases 21AV–21AW already resolved the method's final list contract: exactly two player-dependent Vector3 values, in order: `GetCharacterControllerTopPosition()` and Head Transform world position. The two initial zeroVector values are placeholders overwritten before return.
+- The list does not provide min/max, width/depth, corners, or a complete AABB. No higher-level consumer that converts it into a rectangle was established. It is therefore not a necessary input to the current bounds objective and should not be sampled merely because of its method name.
+- Preserve the historical disassembly results; do not reopen the list's static-vector investigation unless a concrete caller is found that materially changes the bounds path.
+
+**New static binary findings — Unity Collider.bounds**
+- Matching `dump.cs` declares `Player+0x388` as `UnityEngine.CharacterController`.
+- `UnityEngine.CharacterController` (TypeDefIndex 44217) inherits `UnityEngine.Collider` (TypeDefIndex 44216).
+- The base Collider declares `Bounds get_bounds()` at RVA `0x09DE8674`; its injected implementation is `get_bounds_Injected(out Bounds)` at RVA `0x09DE8700`.
+- ARM32 disassembly of the injected wrapper shows a lazy internal-call resolution path. The wrapper resolves the string `UnityEngine.Collider::get_bounds_Injected(UnityEngine.Bounds&)` (libil2cpp RVA `0x00C47D13`) and caches the resulting function pointer at libil2cpp RVA `0x0A5C16A8`.
+- The returned `Bounds` is written through a caller-provided output buffer. This establishes an engine-backed bounds API path, but does not identify the stripped libunity native handler or prove a live result for the game's CharacterController.
+- `UnityEngine.Component.get_transform()` at RVA `0x09D72740` also uses a lazy internal-call wrapper. Its cache slot is libil2cpp RVA `0x0A5C006C`, and its binding string is at RVA `0x00C4ED08`. This is the relevant API path for determining the CharacterController component's own Transform.
+- Player also declares a separate `Collider` field at `Player+0x528`. Its role and relationship to the legacy CharacterController at `+0x388` are not established; do not conflate the two.
+
+**Engineering decision**
+- The best bounds candidate is the existing per-entity Legacy CharacterController reached through `Player+0x388`, because it is a known Collider subclass and already supplies the per-entity height/radius/center values.
+- Do not replace the current formula with guessed native bounds offsets. First inspect the two runtime icall cache slots above and, if resolved, identify their libunity targets. Then determine whether the CharacterController component Transform differs from `Player+0x38`.
+- If the bounds icall target cannot be resolved safely from the available stripped library, retain the capsule-parameter route and validate component origin/upDirection instead. Do not invoke engine functions from the external reader.
+
+**Evidence boundary**
+- Static metadata and ARM32 wrapper disassembly only. No runtime icall pointer, native handler address, Collider.bounds value, or CharacterController-to-Player Transform equivalence is yet claimed.
+- No APK or runtime drawing code was changed in this phase.
