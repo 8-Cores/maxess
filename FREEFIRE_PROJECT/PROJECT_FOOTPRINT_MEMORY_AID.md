@@ -3371,3 +3371,44 @@ su -c "$BIN"
 - IFix algorithm: instruction-body reconstruction; high confidence for the described call/data flow, with exact variable names and the two GetHipTF call-site relationship still requiring a final annotated instruction listing.
 - Player+0x4E0 hip-node field: dump declaration plus matching base-method ARM32 load; high confidence for the base implementation, not all virtual overrides.
 - Hip world position, root record world-space semantics, and camera identity equivalence: unresolved; runtime validation required.
+
+
+## Phase 21BQ — Integrate gated IFix two-anchor screen-space geometry into Android Lab (2027-01-01)
+
+**Application implementation**
+- Updated `FREEFIRE_PROJECT/TEST_BLOCKS/th_live_reader_binary_probe.c` to acquire two candidate anchors per remote PlayerNetwork:
+  - root Transform managed reference from `Player+0x38`;
+  - base `GetHipTF()` node from `Player+0x4E0` (`ITransformNode`), then its Transform backing reference at node `+0x08`.
+- Both Transform references are followed through the already-established managed/native/hierarchy/index chain. The reader copies each 0x30-byte record's first Vector3 and reads its parent index; it revalidates the Transform/native/hierarchy/index and Player/node references before accepting the pair.
+- The native record remains 40 bytes but its semantics changed. Protocol version was bumped from 1 to 2:
+  - `dictionary_index`, `flags`;
+  - `root_xyz[3]`, `hip_xyz[3]`;
+  - signed `root_parent`, `hip_parent`.
+- Removed the live reader's dependency on Legacy-CCT height/radius/center for box construction. These values no longer define the box.
+- Updated `ProjectionOverlayService.java` to parse protocol v2 and apply the IFix screen-space construction:
+  - top world anchor = root + `(0, +0.69, 0)`;
+  - lower world anchor = hip + `(0, -0.69, 0)`;
+  - project both through the existing View/Projection + viewport transform;
+  - (H=|y_t-y_b|), (x_c=(x_t+x_b)/2);
+  - (W_h=max(0.26H, 0.5|x_t-x_b|+0.1H));
+  - draw the resulting 2D rectangle directly on Android Canvas, plus the IFix screen-top-center connector.
+- `ScreenToWorldPoint` is intentionally omitted: Canvas consumes screen coordinates directly, so the Unity LineRenderer round-trip is not needed in the Android renderer.
+- The previous eight-corner, world-axis-aligned CCT box and its clip-edge projection path were removed from the active Java renderer.
+
+**Conservative parent gate**
+- Java draws only when both reported Transform parent indices equal `-1`. If either record is parented, it increments `CHILD REJECT` and refuses to interpret the raw Vector3 as world position.
+- The overlay status now reports `ANCHORS ready/records` and `CHILD REJECT n`; this is intended to reveal whether the hip node is a parentless Transform in the tested avatar.
+- This gate is not a proof that the first three record floats are world-space coordinates. It is a deliberately narrow experiment: for a parentless Unity Transform, local and world position should coincide if the record layout is indeed local TRS, but that record-field interpretation remains a candidate requiring runtime correlation.
+- The base `GetHipTF()` path uses `Player+0x4E0`; it is virtual and an override exists. The reader currently samples the base node field and does not yet identify/dispatch every possible override. A null or nonstandard node chain is rejected.
+- The camera matrix source remains the MatchGame camera-manager path; equivalence to the IFix `Camera.main` instance remains unverified.
+
+**Commits**
+- IFix geometry/evidence notes: `2ee48a1bfafad55845aa06eede4283bfe7d8b195`.
+- Native root/hip anchor protocol v2: `f8501698535011ad738a1f9b2cfa755206504f68`.
+- Android two-anchor screen-space geometry: `893cdce1044ad9e74a6972a00e38a6f655562f21`.
+
+**Validation boundary**
+- Source files were fetched back from the target branch; native and Java protocol declarations both specify version 2 and a 40-byte entity record.
+- GitHub Actions run `53083403537` (workflow run 103, “FFTH 2D Box Renderer Lab APK”) was started for the Java commit and was still in progress at the time of this note. No successful APK build is claimed yet.
+- No on-device run or visual alignment result is claimed. The first runtime result must be read from the overlay's `ANCHORS` / `CHILD REJECT` counters before interpreting box behavior.
+- If `CHILD REJECT` is nonzero for the target entities, do not relax the gate or use local child coordinates. Resolve a validated world-position route for the hip Transform first.
