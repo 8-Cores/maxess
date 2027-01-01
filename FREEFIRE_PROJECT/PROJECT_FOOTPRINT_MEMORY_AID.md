@@ -3639,3 +3639,36 @@ The most economical external reconstruction candidate is now:
 4. compare the resulting top point with the in-game `GetHudTopPosition()` output before using it in the renderer.
 
 The Player root Transform record is parentless in the last runtime sample, but its first 12 bytes are still not proven to equal the Entity world position. That comparison remains the key unresolved base-position check. No code or APK changed in this refinement.
+
+
+## Phase 21BU — Root Transform vs replication ShadowState correlation probe (2027-01-01)
+
+Added read-only Termux probe:
+- `FREEFIRE_PROJECT/TEST_BLOCKS/th_root_shadow_correlation_probe.c`
+- Git commit containing finalized source: `2fedb5c97cdc734f3d50799a54793c3f17f238ab`.
+
+**Purpose**
+
+Test whether the first three floats of the Player root Transform hierarchy record (Player `+0x38`) behave like the world-space Player position used by the game, using the already-established PlayerNetwork ShadowState A/B positions as an independent replication-side reference. This is a correlation/feasibility test, not a direct invocation of `Entity.get_Position()`.
+
+**Probe behavior**
+
+- Reuses the established `/dev/phmeop` read-only driver ABI (`OP_READ_MEM=0x801`, `OP_MODULE_BASE=0x803`), process discovery, GameFacade static-field resolution, and replication dictionary traversal.
+- For each PlayerNetwork entry, samples:
+  - root Transform managed/native/hierarchy/index chain;
+  - the full 0x30-byte root hierarchy record and its parent index;
+  - ShadowState pointer at PlayerNetwork `+0x1DB8`;
+  - A/B Vector3 values at ShadowState `+0x1C` and `+0x28`.
+- Computes the nearest-point parameter `t` and Euclidean error from root-record candidate XYZ to the A→B segment. The segment test asks whether the candidate could be an interpolated A/B position without assuming the render interpolation ratio.
+- Emits 120 samples at approximately 10 Hz (about 12 seconds) as CSV-like text. Includes local, teammate, and enemy PlayerNetwork entries; it does not filter relationship flags.
+- No process writes, hooks, method invocation, camera access, protocol changes, renderer changes, or APK changes.
+
+**Interpretation limits**
+
+- A repeated small segment error with parent index `-1`, valid/stable pointer chain, and changing A/B samples supports the root record's first 12 bytes as a world-position candidate.
+- It does **not** alone prove exact equality with `Entity.get_Position()`: A/B are replication interpolation endpoints, not a direct getter return capture. Confirm with a second independent reference or a controlled stationary/moving comparison before promoting the field semantics.
+- A large error is inconclusive unless ShadowState A/B freshness, sample coherence, and the A/B interpretation are also confirmed.
+- The 0x30 record is labeled raw; no other record fields are assigned semantics.
+- Do not remove the renderer parent gate or change production reader behavior based on this probe alone.
+
+**Status:** source prepared and committed; runtime output not yet collected. No claim of root/world-position equivalence or box alignment is made.
