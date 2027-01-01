@@ -1,6 +1,5 @@
 /*
- * legacy_character_controller_native_fields_probe.c
- * Read-only local-player probe for Unity CharacterController native fields.
+ * unity_cct_bounds_icall_probe.c
  *
  * Read-only local-player probe for Unity CharacterController native fields
  * and relevant Unity internal-call cache slots.
@@ -223,20 +222,20 @@ static void print_icall_cache(uintptr_t il2cpp, uintptr_t unity,
                               const char *label, uint32_t slot_rva) {
     uint64_t slot=(uint64_t)il2cpp+slot_rva;
     uint32_t target=0;
-    printf("%s_CACHE_SLOT_RVA,0x%08x\\n",label,slot_rva);
+    printf("%s_CACHE_SLOT_RVA,0x%08x\n",label,slot_rva);
     if(slot>UINT32_MAX || !ru32((uintptr_t)slot,&target)){
-        printf("%s_CACHE_STATUS,READ_FAILED\\n",label); return;
+        printf("%s_CACHE_STATUS,READ_FAILED\n",label); return;
     }
-    printf("%s_CACHE_STATUS,READ_OK\\n",label);
-    printf("%s_FUNCTION_POINTER,0x%08x\\n",label,target);
+    printf("%s_CACHE_STATUS,READ_OK\n",label);
+    printf("%s_FUNCTION_POINTER,0x%08x\n",label,target);
     if(!target){
-        printf("%s_STATE,NOT_RESOLVED_OR_NOT_CACHED\\n",label); return;
+        printf("%s_STATE,NOT_RESOLVED_OR_NOT_CACHED\n",label); return;
     }
     uintptr_t code=(uintptr_t)(target & ~1u);
     if(code>=unity)
-        printf("%s_LIBUNITY_DELTA,0x%08" PRIxPTR "\\n",label,code-unity);
+        printf("%s_LIBUNITY_DELTA,0x%08" PRIxPTR "\n",label,code-unity);
     else
-        printf("%s_LIBUNITY_DELTA,BELOW_BASE_OR_OTHER_MODULE\\n",label);
+        printf("%s_LIBUNITY_DELTA,BELOW_BASE_OR_OTHER_MODULE\n",label);
     print_map_for(code);
 }
 
@@ -322,7 +321,12 @@ int main(void) {
         printf("PLAYER_EFFECTIVE_HEIGHT_AND_CENTER_Y,%.7g,%.7g\n",override_h,override_cy);
     else if(height_ok && center_ok)
         printf("NATIVE_GETTER_EQUIVALENT_HEIGHT_CENTER,%.7g,%.7g\n",height,center[1]);
-    printf("RADIUS_FIELD,UNRESOLVED_DO_NOT_INFER_FROM_ADJACENT_WORDS\n");
+    float radius=NAN;
+    int radius_ok=rf32((uintptr_t)native+NATIVE_RADIUS,&radius);
+    printf("NATIVE_RADIUS_OFFSET,0x%02x\n",NATIVE_RADIUS);
+    printf("NATIVE_RADIUS_STATUS,%s\n",radius_ok?"READ_OK":"READ_FAILED");
+    if(radius_ok) printf("NATIVE_RADIUS_VALUE,%.7g\n",radius);
+    printf("RADIUS_SEMANTICS,GETTER_CONFIRMED_NATIVE_PLUS_0x68\n");
     printf("NO_ENGINE_CALLS,YES\nNO_WRITES_HOOKS_PATCHES,YES\n");
     printf("TEST_STATUS,READ_ONLY_COMPLETE\n");
     close(g_fd); return 0;
