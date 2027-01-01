@@ -2269,3 +2269,18 @@ This is a static investigation of the existing Player geometry methods, using th
 - The next shortest-path validation is read-only inspection of `Player+0xB70` for remote PlayerNetwork entities: list pointer, size, backing-array pointer, and raw Vector3 entries over repeated samples. Do not invoke `GetBoundingBoxList` or Unity methods externally. This will establish whether the cache is populated in the target runtime path and resolve observed list cardinality/order before any consumer uses it.
 - After the list lifecycle is resolved, inspect the narrowest native caller/consumer path to determine how these anchors are interpreted. Only then investigate a supported horizontal extent source.
 
+
+
+### 37.5 Player attackable radius — native source confirmed
+
+A follow-up inspection found a direct Player radius accessor:
+
+- `Player.GetAttackableRadius()` is declared as an override at RVA `0x6794454` (dump.cs line 1307235).
+- Native implementation reads the same `CharacterController` component at `Player+0x388` and dispatches through wrapper `0x52B7100`.
+- The wrapper resolves to Unity `CharacterController.get_radius()`, native RVA `0x9DE8D00`, matching the dump.cs declaration for `CharacterController.radius`.
+- The base attackable contract declares `GetAttackableRadius()` and `GetAttackableCenterWS()` as separate semantic outputs (dump.cs around line 1325764).
+
+**Interpretation:** Player's gameplay/attackable radius is directly sourced from its CharacterController radius. This is a strong candidate for horizontal world-space extent, but it is not yet proof of the rendered avatar's visual half-width or of a screen-space box convention. Keep the label `attackable/capsule radius`, not `visual width`.
+
+The next static question is whether the Player's `GetAttackableCenterWS()` supplies the corresponding center and how its caller consumes center/radius. Runtime value extraction and visual-width correspondence remain unvalidated.
+
