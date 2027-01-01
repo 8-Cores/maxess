@@ -3557,3 +3557,65 @@ Do not change the active Android renderer or native protocol in this phase. Keep
 - Confirmed: root/hip parent counters from the user's live run; exact Player/LTransform disassembly addresses and instruction-level data flow described above.
 - Unresolved: Unity 0x30 record field semantics; parent index direct-index semantics; native world-matrix storage/update; passive world-space Player hip source; runtime cross-check of any decoded child position.
 - No native reader, Java renderer, protocol, APK, or runtime behavior was modified. No boxes are claimed.
+
+
+## Phase 21BT — Camera-trackable/HUD top-anchor feasibility (2027-01-01)
+
+**Question / closure target**
+
+Can the existing C# box/top-point behavior be represented more faithfully outside the Unity managed context by following the Player's semantic position/top APIs, rather than treating a child Transform's native hierarchy record as a world-space XYZ source?
+
+**Artifacts re-examined**
+
+- `dump.cs` — current TH metadata.
+- `libil2cpp.so` — ELF32 ARM, Build ID `6cc3f7107c35930334b4337ea37bb0760d1dfb37`.
+- `libunity.so` — ELF32 ARM, Build ID `16b9c376b85a7dc0`.
+- `Assembly-CSharp-patch.bytes` — 46,550 bytes, SHA-256 `dd2618edacf9d172f37c6d746999900841dfcc90d452429f16bec5023695af40`. This is a compact IFix patch artifact, not a normal source assembly or proof of the base game's implementation. Its strings include references to Player, Unity Transform/Camera/Renderer APIs, `GetHipTF`, ankle transforms, `WorldToScreenPoint`, and custom box/overlay identifiers. Treat it as an algorithmic patch artifact only; do not mix its custom symbols with base-game metadata.
+
+**Finding A — Player exposes a dedicated HUD top-position method**
+
+- `Player.GetHudTopPosition()` — RVA `0x684A20C`.
+- Its native body writes a Vector3 result through the hidden return/output buffer.
+- The implementation obtains a base position through a virtual/helper-mediated path, then adjusts its vertical component using character-height and state-dependent Player data. The inspected body includes paths involving `GetCharacterHeight()`, `GetAdminAbuseShapePoseLift()`, `GetAdminAbuseShapeBodyMul()`, and AdminAbuseShape state.
+- This is a materially better semantic lead than interpreting the first 12 bytes of a child Transform's 0x30 hierarchy record as world XYZ. It is an explicit game-owned HUD anchor, not an arbitrary skeleton-node coordinate.
+- The disassembly does not establish that the returned point is identical to the IFix box's upper point in every avatar/state, nor that it is cached in a stable field.
+
+**Finding B — Camera-trackable top position is computed and state-dependent**
+
+- `Player.GetCameraTrackableEntityPosition()` — RVA `0x6867AC8`.
+- `Player.GetCameraTrackableEntityTopPosition()` — RVA `0x6867E30`.
+- `Player.GetCameraTrackableEntityTransform()` — RVA `0x68682EC`.
+- The position and top-position methods are not simple field getters. Their native bodies contain IFix/helper dispatch and multiple branches for Player/CCT/vehicle/shape state. The top-position path calls the Entity world-position accessor in relevant branches and combines it with character-height / pose-related values. Therefore a fixed `root + constant Y` approximation is not equivalent across all states.
+- The transform-returning API is a separate semantic output; it should not be conflated with the Vector3 top-position result.
+
+**Finding C — the Player class has a virtual character-controller top anchor**
+
+- `Player.GetCharacterControllerTopPosition()` — RVA `0x684BE0C`, virtual slot 238.
+- The dump also shows at least one subclass override at RVA `0x790D45C`. This confirms that top-anchor semantics can vary by concrete Player subtype; a single unconditional offset is unsafe.
+- The existence of a virtual top-position method is stronger evidence for a purpose-built anchor than a generic bone/Transform guess, but it does not itself prove the method's result is stored in a passive field.
+
+**Engineering conclusion**
+
+The shortest promising route is now **semantic anchor reconstruction**, not full native hierarchy reconstruction as the first choice:
+
+1. Establish which of the two game-owned outputs (`GetHudTopPosition` or `GetCameraTrackableEntityTopPosition`) matches the internal box's top point for the tested Player state.
+2. Trace only the minimal input dependencies of that selected method: base world position, character height/CCT dimensions, and the relevant pose/shape state. Do not audit unrelated Player fields.
+3. Determine whether those inputs are already available as stable replicated/runtime fields. If so, mirror the calculation in the external reader. If not, retain the hierarchy route only for the missing input rather than decoding the entire Transform system.
+4. Validate against the in-game method output over standing, crouched/low-profile, moving, and any supported special-form states before changing the renderer.
+
+**Feasibility verdict**
+
+| Route | Verdict |
+|---|---|
+| Treat child Transform record's first 12 bytes as world XYZ | Rejected; semantics remain unproven. |
+| Decode all Unity Transform hierarchy records immediately | Deprioritized; still technically possible, but no longer the shortest route. |
+| Use `GetHudTopPosition` / `GetCameraTrackableEntityTopPosition` as semantic references | Preferred; native implementation confirms computed, state-dependent Vector3 outputs. |
+| Mirror the top-position calculation from passive inputs | Potentially practical; input-field semantics and runtime stability still need proof. |
+| Invoke managed Player methods from the external reader | Not established; do not assume an external call is safe or viable. |
+
+**Decision / implementation boundary**
+
+- No native reader, protocol, Java renderer, parent gate, or APK was changed.
+- Do not remove the hip-parent gate or feed raw child-record XYZ to projection.
+- Next narrow task: trace the inputs used by `GetHudTopPosition` and `GetCameraTrackableEntityTopPosition`, then compare their semantic output with the internal IFix upper point. Continue only as far as necessary to identify a passive equivalent; do not resume a broad offset sweep.
+- No boxes are claimed and no runtime alignment improvement has yet been validated.
