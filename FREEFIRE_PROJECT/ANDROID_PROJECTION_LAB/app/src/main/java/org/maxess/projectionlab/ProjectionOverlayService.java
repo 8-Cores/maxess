@@ -44,6 +44,31 @@ public final class ProjectionOverlayService extends Service {
     private volatile Process readerProcess;
     private Thread readerThread;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object uiQueueLock = new Object();
+    private Snapshot pendingFrame;
+    private String pendingUiStatus;
+    private boolean uiUpdatePosted;
+    private final Runnable uiDrain = () -> {
+        Snapshot frame;
+        String status;
+        synchronized (uiQueueLock) {
+            frame = pendingFrame;
+            status = pendingUiStatus;
+            pendingFrame = null;
+            pendingUiStatus = null;
+            uiUpdatePosted = false;
+        }
+        if (overlay != null) {
+            if (frame != null) {
+                overlay.setVisibility(View.VISIBLE);
+                overlay.setLiveFrame(frame, status);
+            } else if (status != null) {
+                if (status.endsWith("GAME PAUSED")) overlay.setVisibility(View.INVISIBLE);
+                else overlay.setVisibility(View.VISIBLE);
+                overlay.setLiveStatus(status);
+            }
+        }
+    };
     private static final String ROOT_READER_PATH = "/data/local/tmp/ffth_projection_reader";
 
     @Override public void onCreate() {
@@ -123,7 +148,7 @@ public final class ProjectionOverlayService extends Service {
                         String state = "LIVE BOUNDS  PID " + frame.pid +
                                 "  BOXES " + frame.entities.size() +
                                 "  DICT " + frame.dictionaryCount +
-                                "  ~30 FPS" +
+                                "  TARGET 30 HZ" +
                                 "\nVIEW DIRTY " + frame.viewDirty +
                                 "  PROJ DIRTY " + frame.projectionDirty;
                         postLiveFrame(frame, state);
@@ -240,20 +265,21 @@ public final class ProjectionOverlayService extends Service {
         return staged;
     }
 
+    private void enqueueUiUpdate(Snapshot frame, String status) {
+        synchronized (uiQueueLock) {
+            pendingFrame = frame;
+            pendingUiStatus = status;
+            if (!uiUpdatePosted) {
+                uiUpdatePosted = true;
+                mainHandler.post(uiDrain);
+            }
+        }
+    }
     private void postLiveStatus(String value) {
-        mainHandler.post(() -> {
-            if (overlay == null) return;
-            if (value != null && value.endsWith("GAME PAUSED")) overlay.setVisibility(View.INVISIBLE);
-            else overlay.setVisibility(View.VISIBLE);
-            overlay.setLiveStatus(value);
-        });
+        enqueueUiUpdate(null, value);
     }
     private void postLiveFrame(Snapshot frame, String value) {
-        mainHandler.post(() -> {
-            if (overlay == null) return;
-            overlay.setVisibility(View.VISIBLE);
-            overlay.setLiveFrame(frame, value);
-        });
+        enqueueUiUpdate(frame, value);
     }
     private void stopLiveReader() {
         liveRunning = false;
@@ -455,6 +481,7 @@ public final class ProjectionOverlayService extends Service {
                 case 3:return "CONTEXT_READ_FAILED";
                 case 4:return "INVALID_CAMERA_FRAME";
                 case 5:return "GAME PAUSED";
+                case 6:return "CAMERA_CHANGED_DURING_CAPTURE";
                 default:return "READER_STATUS_"+status;
             }
         }
