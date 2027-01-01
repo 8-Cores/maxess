@@ -3671,4 +3671,47 @@ Test whether the first three floats of the Player root Transform hierarchy recor
 - The 0x30 record is labeled raw; no other record fields are assigned semantics.
 - Do not remove the renderer parent gate or change production reader behavior based on this probe alone.
 
-**Status:** source prepared and committed; runtime output not yet collected. No claim of root/world-position equivalence or box alignment is made.
+**Runtime result received (2027-01-01; user-supplied log excerpt)**
+
+- Process: PID 15339; replication dictionary count 39; backing array length 89.
+- The excerpt contains four complete frames with 16 PlayerNetwork records each, plus a partial preceding frame.
+- All displayed root Transform parent indices are -1.
+- For moving records with coherent-looking A/B samples, root-candidate-to-segment errors are generally 0.000000–0.000003 across successive frames while both root and ShadowState endpoints change. This strongly supports the first 12 bytes of the parentless root record as a world-position candidate.
+- Entity index 24 repeatedly shows a small but nonzero discrepancy (0.044995) against nearly coincident A/B endpoints; retain as a separate exception.
+- Entity index 28 shows gross mismatch (about 87.6–91.5 units) while A/B remain fixed at an unrelated location; exclude this record from the positive correlation set. Its cause is unresolved.
+- Several stationary records have degenerate A=B segments; their segment_t=0 is not evidence about interpolation.
+- In several frames, multiple moving entities produce nearly the same nearest-segment parameter. This is compatible with a shared frame interpolation factor, but segment_t is a geometric fit, not a direct read of GetRenderLerpRatio().
+
+**Updated conclusion:** root record XYZ is now strongly supported as the world-position candidate for the tested parentless Player roots. This remains correlation evidence, not a direct capture of Entity.get_Position() or a proof for child Transform records.
+
+**Status:** runtime correlation evidence received and documented. No renderer gate or production reader behavior changed.
+
+
+## Phase 21BV — Read-only Root/Hip hierarchy composition feasibility probe (2027-01-01)
+
+Added:
+- FREEFIRE_PROJECT/TEST_BLOCKS/th_root_hip_world_composition_probe.c
+- Source commit: b2fd255261649329cdc3333268b50cc8e8a1386a.
+
+**Purpose**
+
+The root-vs-ShadowState runtime excerpt supports parentless root XYZ as a world-position candidate. The next unresolved anchor is GetHipTF(), which resolves through Player +0x4E0 to an ITransformNode and then a managed Transform. Its hierarchy record is parented, so its first three floats must not be consumed as world XYZ without parent composition.
+
+**Probe behavior**
+
+- Reuses the established read-only driver ABI, process discovery, GameFacade/replication dictionary traversal, and Transform hierarchy chain.
+- Reads Player root Transform at +0x38 and Hip ITransformNode at +0x4E0; reads the managed Transform from node +0x08.
+- Captures each Transform's native hierarchy pointer, index, matrix-list pointer, parent-list pointer, 0x30-byte record, and parent index.
+- Computes a candidate child-to-world composition using each ancestor record's position, quaternion, and scale, traversing parent indices until -1. This mirrors the TRS composition pattern present in the external examples source, but is not yet validated against Unity's actual Transform world-position getter.
+- Emits root XYZ, hip local XYZ, candidate hip world XYZ, parent depth, root-to-hip distance, and root-vs-ShadowState segment error for up to 120 samples at about 10 Hz.
+- Rechecks each managed/native/hierarchy/index chain during acquisition. It performs no writes, hooks, managed method invocation, camera access, protocol/renderer/APK changes.
+
+**Interpretation boundary**
+
+- The probe is a feasibility test for reconstructing the hip Transform's world position; its computed result is explicitly a candidate.
+- A plausible root-to-hip distance and stable values are necessary but not sufficient to prove the quaternion/scale composition matches Unity.
+- The root's parentless record is a useful identity case, but does not validate the child-parent composition path.
+- Do not remove the hip-parent gate or feed candidate hip coordinates into projection until the output demonstrates coherent chains and the composition is independently cross-checked.
+- No top/bottom anchor equality, final box dimensions, or renderer improvement is claimed.
+
+**Status:** source committed; runtime output pending.
