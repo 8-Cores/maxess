@@ -105,6 +105,7 @@ typedef struct {
 #define FRAME_CONTEXT_FAILED 3u
 #define FRAME_CAMERA_INVALID 4u
 #define FRAME_GAME_PAUSED 5u
+#define FRAME_CAMERA_CHANGED 6u
 #define FRAME_INTERVAL_NS 33333333ull
 #define MAX_WIRE_ENTITIES 128u
 #define FLAG_BOUNDS_VALID 4u
@@ -386,6 +387,23 @@ static int get_candidate_xyz(uint32_t player, float xyz[3],
     return 1;
 }
 
+static int camera_capture_coherent(
+        uint32_t camera_a, uint32_t width_a, uint32_t height_a,
+        const float view_a[16], const float proj_a[16], const float rect_a[4],
+        uint32_t camera_b, uint32_t width_b, uint32_t height_b,
+        const float view_b[16], const float proj_b[16], const float rect_b[4]) {
+    if (camera_a != camera_b || width_a != width_b || height_a != height_b)
+        return 0;
+    for (int i=0;i<16;i++) {
+        float view_limit = (i==12 || i==13 || i==14) ? 0.10f : 0.01f;
+        if (fabsf(view_a[i]-view_b[i]) > view_limit) return 0;
+        if (fabsf(proj_a[i]-proj_b[i]) > 0.002f) return 0;
+    }
+    for (int i=0;i<4;i++)
+        if (fabsf(rect_a[i]-rect_b[i]) > 0.001f) return 0;
+    return 1;
+}
+
 static uint64_t monotonic_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
@@ -476,8 +494,10 @@ int main(void) {
         uintptr_t il2cpp = 0, unity = 0;
         uint32_t match = 0, dict = 0, entries = 0, count = 0, length = 0;
         float view[16], proj[16], rect[4];
+        float view_start[16], proj_start[16], rect_start[4];
         uint32_t camera = 0, width = 0, height = 0;
-        uint8_t vd = 0, pd = 0;
+        uint32_t camera_start = 0, width_start = 0, height_start = 0;
+        uint8_t vd = 0, pd = 0, vd_start = 0, pd_start = 0;
 
         int ok = module_base("libil2cpp.so", &il2cpp) &&
                  module_base("libunity.so", &unity) &&
@@ -485,6 +505,16 @@ int main(void) {
 
         if (!ok) {
             emit_status(FRAME_CONTEXT_FAILED);
+            close(fd); fd = -1;
+            continue;
+        }
+
+        /* Bracket entity enumeration with camera snapshots. A materially
+         * changing camera means positions and projection are not one coherent frame. */
+        if (!resolve_camera(unity, match, &camera_start, view_start, proj_start,
+                            rect_start, &width_start, &height_start,
+                            &vd_start, &pd_start)) {
+            emit_status(FRAME_CAMERA_INVALID);
             close(fd); fd = -1;
             continue;
         }
@@ -516,10 +546,17 @@ int main(void) {
             e->center[0]=center[0]; e->center[1]=center[1]; e->center[2]=center[2];
         }
 
-        /* Capture camera matrices after entity sampling to reduce temporal skew. */
+        /* Capture camera again after entity sampling and reject mixed-time frames. */
         if (!resolve_camera(unity, match, &camera, view, proj, rect,
                             &width, &height, &vd, &pd)) {
             emit_status(FRAME_CAMERA_INVALID);
+            close(fd); fd=-1;
+            continue;
+        }
+        if (!camera_capture_coherent(camera_start, width_start, height_start,
+                view_start, proj_start, rect_start,
+                camera, width, height, view, proj, rect)) {
+            emit_status(FRAME_CAMERA_CHANGED);
             close(fd); fd=-1;
             continue;
         }
