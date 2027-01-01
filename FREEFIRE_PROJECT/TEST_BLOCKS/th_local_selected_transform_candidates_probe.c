@@ -3,23 +3,23 @@
  * Read-only runtime correlation for Free Fire TH ARM32.
  *
  * Purpose:
- *   Compare the two replicated ShadowState position samples (+0x1C/+0x28)
- *   with Candidate-A XYZ from the Player's cached Transform hierarchy record.
- *   For root records (parent_index == -1), calculate the best-fit segment
- *   interpolation alpha and residual distance.
+ *   Compare ShadowState samples with the cached Transform and inspect local
+ *   component-pointer candidates observed in BGHMOOBGDFH's native branches.
+ *   Candidate pointers are diagnostic only, not a proven method return value.
  *
  * IMPORTANT:
- *   - Candidate-A is used as a runtime comparison signal, not assumed to be
- *     a direct invocation trace of KIIBFPECEFO.
+ *   - The cached Transform remains the baseline; local component candidates
+ *     are read-only and do not prove which Transform BGHMOOBGDFH selected.
+ *   - No Unity/game method is invoked from this diagnostic process.
  *   - Run only in ordinary grounded movement (not flight, parachute,
  *     catapult/mount, or other special Transform states).
  *   - This probe does not call game methods, write memory, hook, or patch.
  *
  * Build/run:
  *   clang -O2 -Wall -Wextra -std=c11 \
- *     "$HOME/th_shadowstate_transform_correlation_probe.c" \
- *     -o "$HOME/th_shadowstate_transform_correlation_probe" -lm
- *   su -c "$HOME/th_shadowstate_transform_correlation_probe"
+ *     "$HOME/th_local_selected_transform_candidates_probe.c" \
+ *     -o "$HOME/th_local_selected_transform_candidates_probe" -lm
+ *   su -c "$HOME/th_local_selected_transform_candidates_probe"
  */
 #define _GNU_SOURCE
 #include <errno.h>
