@@ -3319,3 +3319,55 @@ su -c "$BIN"
 - No successful CI build, APK artifact verification, or on-device visual alignment run has yet been confirmed for these changes.
 - The geometry remains the current root-to-root-plus-height controller envelope with axis-aligned radius corners. This phase does not prove skinned-mesh bounds, CharacterController component-origin equivalence, or transform rotation handling.
 - Positive-`w` edge clipping addresses the camera-plane discontinuity; it is not a substitute for clipping against a platform-specific near-clip inequality. The target projection convention must be validated before adding a (z)-plane clip.
+
+
+## Phase 21BP — IFix screen-space character-box geometry recovered; live hip-anchor integration gated (2027-01-01)
+
+**Reference artifact**
+- Library artifact: `Assembly-CSharp-patch.bytes`.
+- SHA-256: `dd2618edacf9d172f37c6d746999900841dfcc90d452429f16bec5023695af40`; size 46,550 bytes.
+- Format: IFix/ILFix patch payload, not a conventional managed assembly.
+- The box path is the patch body identified by the investigation as body 13. Its instruction stream, not the string table alone, is the basis for the algorithmic reconstruction.
+
+**Recovered geometric path**
+- The patch checks `Player.get_HeadCollider()` for null, but the returned collider is not used as the upper world-position anchor in the box path.
+- Upper anchor: `Player.transform.position + (0, 0.69, 0)`.
+- Lower anchor: the position returned by `Player.GetHipTF()`, offset by `(0, -0.69, 0)`. The body contains two GetHipTF call sites; retain the exact call-site distinction in any future re-disassembly rather than assuming two different named hip bones.
+- Both anchors are passed through Unity `Camera.WorldToScreenPoint`.
+- Let their screen coordinates be (S_t=(x_t,y_t,z_t)) and (S_b=(x_b,y_b,z_b)). The reconstructed bounds are:
+  - (y_{min}=min(y_t,y_b)), (y_{max}=max(y_t,y_b)), (H=y_{max}-y_{min}).
+  - (x_c=(x_t+x_b)/2), (z_m=(z_t+z_b)/2).
+  - (W_h=max(0.26H, 0.5|x_t-x_b|+0.1H)).
+  - (x_l=x_c-W_h), (x_r=x_c+W_h).
+- The patch rejects invalid/near-zero depth anchors and very small projected height before drawing.
+- The seven-point LineRenderer path is a connector from screen top-center to box top-center, followed by the five remaining rectangle vertices and a repeated top-center point. `loop=false`; closure is explicit through the repeated point.
+- The seven screen points are converted with `Camera.ScreenToWorldPoint` at common depth (z_m), then submitted to a world-space LineRenderer.
+- The box LineRenderer uses `useWorldSpace=true`, `positionCount=7`, `loop=false`. Its width is camera-dependent and derived from FOV, screen height, and depth. A separate 32-point loop is the FOV circle; a separate two-point renderer is the health line. Do not conflate these renderers.
+- Shader/depth state (`Hidden/Internal-Colored`, ZTest Always, ZWrite off, render queue 5000) affects visibility/occlusion, not geometric alignment.
+- For the Android Canvas renderer, the equivalent implementation should draw the rectangle directly in screen space; `ScreenToWorldPoint` is unnecessary because Canvas does not require world-space vertices. If reproducing the patch's connector, draw the screen-top-center to box-top-center segment separately.
+
+**TH metadata/native corroboration of the hip-node access**
+- `dump.cs` declares Player's `INEPNBALPHG : ITransformNode` field at object offset `+0x4E0`; adjacent node fields are at `+0x4DC`, `+0x4E4`, etc.
+- Base `Player.GetHipTF()` is RVA `0x684B508`. ARM32 disassembly at `0x684B63C` loads the node field from `Player+0x4E0`; the subsequent path resolves the node's Transform.
+- `Player.ADMNGLOGIDL` implements `ITransformNode` and stores its Transform backing field at `+0x8`. `GCommon.TransformNode` also stores its Transform backing field at `+0x8`.
+- `GetHipTF` is virtual. At least one override exists (RVA `0x79128CC`); therefore the base `Player+0x4E0` path is not automatically universal across all Player subclasses. The override's exact runtime coverage must be considered before using the field as a universal reader rule.
+- `Player.transform` is the cached Transform at `Player+0x38`, which is the candidate source for the upper anchor.
+
+**Current Android Lab mismatch**
+- Current `ProjectionOverlayService.makeEntity()` still creates an eight-corner world-axis-aligned volume from one candidate XYZ, CCT height, and radius: bottom=root, top=root+height, X/Z=±radius. It does not consume a hip anchor or the IFix screen-space width equation.
+- Current `th_live_reader_binary_probe.c` transmits only one candidate XYZ plus CCT height/radius/center. The binary entity record is 40 bytes; Java parses the same schema.
+- Current `get_candidate_xyz()` follows Player Transform → native Transform → hierarchy/index → matrix record and accepts parent index -1. The root-record relationship is structurally observed, but the first three record floats are not currently proven to be world-space position. The earlier shorthand that called Candidate-A world position validated is superseded by Phase 21BK's evidence correction.
+- No validated hip world-position reader exists yet. The hip Transform is expected to be a rig child in many models; its raw 0x30 record cannot be treated as world position merely because the root Transform's record has parent index -1.
+- The project has not established a safe exact local-to-world composition for arbitrary child Transform records. Do not invent quaternion/scale/parent traversal or assume the matrix-list record is already world-space.
+- The camera in the current reader comes from the MatchGame camera-manager path. The IFix path uses `Camera.main`; equivalence between those camera instances has not been proven for every runtime mode.
+
+**Implementation decision / gate**
+- Do not replace the current geometry with guessed `root ± 0.69`, CCT-derived pseudo-hip coordinates, or a child Transform's unverified local XYZ. That would merely exchange one unsupported box for another.
+- The next bounded step is to extend a read-only anchor diagnostic for remote PlayerNetwork records: resolve Player+0x4E0 ITransformNode → Transform wrapper → native Transform/hierarchy/index; report the hip record's parent index and raw 0x30 bytes alongside the root record, with pointer-chain revalidation. This determines whether a validated world-position source is available without invoking Unity from the external process.
+- Only after the hip anchor's world-space semantics and the active-camera equivalence are established should the reader protocol carry top/bottom anchors and the Java view switch to the exact two-anchor screen-space formula.
+- No application geometry, native reader protocol, APK, or runtime behavior was changed in this phase. No build or on-device alignment result is claimed.
+
+**Evidence disposition**
+- IFix algorithm: instruction-body reconstruction; high confidence for the described call/data flow, with exact variable names and the two GetHipTF call-site relationship still requiring a final annotated instruction listing.
+- Player+0x4E0 hip-node field: dump declaration plus matching base-method ARM32 load; high confidence for the base implementation, not all virtual overrides.
+- Hip world position, root record world-space semantics, and camera identity equivalence: unresolved; runtime validation required.
