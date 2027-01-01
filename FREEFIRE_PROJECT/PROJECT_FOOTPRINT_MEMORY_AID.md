@@ -3265,3 +3265,30 @@ su -c "$BIN"
 **Status**
 - Source upload was fetched back from the exact repository path and its stored content was verified. No Android device run or runtime output is claimed.
 - Next action: run this one probe. If the Collider.bounds or Component.get_transform cache is populated, use the returned libunity target for focused ARM32 disassembly. If either is null, record it as unresolved/not cached and do not attempt to call it from the external reader.
+
+
+## Phase 21BN — Runtime-resolved Collider.bounds and Component.get_transform targets (2027-01-01)
+
+**Runtime evidence supplied by the user**
+- The cache slot libil2cpp + 0x0A5C16A8 contains Thumb function pointer 0xE234C339; after clearing the Thumb bit, its offset from the loaded libunity base is +0x001FA338.
+- The cache slot libil2cpp + 0x0A5C006C contains Thumb function pointer 0xE232DEDD; after clearing the Thumb bit, its offset from the same loaded libunity base is +0x001DBEDC.
+- Both target addresses were reported inside the process's executable libunity.so mapping. The matching offsets from one common base independently agree with the exact loaded libunity image.
+- CharacterController.get_upDirection_Injected cache slot +0x0A5C170C was zero; this means unresolved/not cached in this sample only, not that the API is absent.
+- The local legacy CCT sample is internally coherent: Player+0x388 managed wrapper 0x81E49750, native pointer 0x7E311D50; native height 1.34 at +0x64, radius 0.30 at +0x68, center (0,0.75,0) at +0x6C/+0x70/+0x74; Physical CCT disabled and Player height override inactive. The raw words independently match these values.
+- This sample is local-player-only. It does not establish the same component configuration or valid bounds path for every remote PlayerNetwork.
+
+**Exact libunity disassembly checked against the materialized project binary**
+- Binary: project libunity.so, ELF32 ARM, Build ID 16b9c376b85a7dc0, SHA-256 previously recorded as 651454bd710a555371cbb17bb3e9b2173ce7ca45f36f87a669c12551094fa321.
+- Thumb target libunity + 0x1FA338 is the runtime-resolved Collider.get_bounds_Injected implementation. Its output path copies 24 bytes to the caller-provided output buffer: 16 bytes through a NEON vector load/store and the remaining 8 bytes through a doubleword VFP load/store. This matches the 24-byte Unity Bounds payload (center Vector3 + extents Vector3).
+- The visible handler uses multiple indirect calls and a virtual dispatch through a vtable slot at offset +0x8C on an intermediate native object. It is not a simple direct read of six floats from an obvious fixed Collider member offset. Do not invent a raw native bounds offset from this function.
+- Thumb target libunity + 0x1DBEDC is the runtime-resolved Component.get_transform implementation. It performs native object/handle lookup and multiple branches; the inspected entry does not expose a simple direct Transform member load from the input Component. The exact native Transform member offset remains unresolved.
+- These are real resolved engine entrypoints, not merely guessed offsets. However, the external read-only memory probe cannot obtain the returned Bounds or Transform by reading the function pointer alone; no engine method has been invoked and no runtime return value has been captured.
+
+**Engineering conclusion**
+- The Collider.bounds API path is confirmed and its return shape is consistent with a world-space Bounds struct, but direct raw-memory extraction is not yet established.
+- Keep the current per-entity capsule parameter path as the live reader source until a safe, already-existing runtime cache or independently validated native data route is identified. Do not call Unity internal-call handlers from the external process.
+- The next useful read-only probe should widen the existing dictionary traversal from local PlayerNetwork to all valid PlayerNetwork entries and report, per stable entity identity: CCT mode, managed CCT pointer, native CCT pointer, height/radius/center, override state, Player Transform managed/native pointer chain, and read validity. This determines whether remote entities use the same Legacy CCT path and whether the current formula is receiving valid per-entity inputs.
+- Separately, inspect the native handler's vtable target and its caller-side usage only as far as needed to identify whether the virtual operation returns current world bounds or a cached structure. Do not broaden into a generic Unity object-layout audit.
+
+**No runtime implementation changed**
+- No APK, drawing formula, or reader protocol was changed in this phase. No live Collider.bounds result or remote-entity sample is claimed.
